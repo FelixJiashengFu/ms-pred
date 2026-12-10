@@ -53,6 +53,89 @@ redundant work in the upstream hash loop.
 | Fragment hash replay | 1.725 s | 0.131 s | 13.12× |
 | Fragment graph generation | 2.187 s | 0.520 s | 4.21× |
 
+### End-to-end CPU inference benchmark
+
+This benchmark pairs the official ICEBERG 2.0 MassSpecGym generator and intensity
+checkpoints with experimental Orbitrap MS/MS from a cerebrospinal fluid sample
+and the corresponding GABA-arginine standard. As in the upstream notebook, it
+converts five normalized collision energies (10, 20, 30, 40 and 50) to eV.
+[`csf_unknown.ms`](data/exp_specs/clinical/csf_unknown.ms) · [`gaba_arg_standard.ms`](data/exp_specs/clinical/gaba_arg_standard.ms) ·
+[Upstream notebook](notebooks/iceberg_2025_biorxiv/iceberg_demo_pubchem_elucidation.ipynb)
+
+The candidate fixture contains 60 distinct structures with formula C10H21N5O3.
+The timed subset uses the reference structure plus seven other candidates sampled
+with seed 42. Both queries reuse each trial's predictions for those candidates.
+[Candidate fixture](benchmarks/data/csf_c10h21n5o3.json) · [Paper's frozen PubChem mapping](https://doi.org/10.5281/zenodo.15529765)
+
+Each trial starts a fresh process. The timed interval covers library imports,
+candidate preprocessing, both checkpoint loads, fragment generation, intensity
+prediction, HDF5 output, and ranking both experimental spectra by entropy distance.
+The script verifies the candidate and energy coverage and compares the exported
+m/z values, intensities, fragment identifiers, complete candidate order and scores
+after timing. The Python baseline is the upstream 2.0 checkout with the same CPU
+device compatibility fix applied to both checkouts. Trials alternate which
+backend goes first, using one CPU thread, a batch size of eight and a limit of
+100 fragment nodes and 100 exported peaks per prediction. The native hash
+implementation is from commit `99af933`.
+
+#### Measured results
+
+Three paired runs on one AMD EPYC 9V74 CPU core, using PyTorch 1.9.1+cpu and
+DGL 0.8.2, gave these median wall-clock times.
+
+| Timed stage | Upstream Python | Rust enabled |
+| --- | ---: | ---: |
+| Complete workflow | 64.082 s | 63.295 s |
+| Checkpoint loading, prediction and HDF5 output | 61.398 s | 60.797 s |
+
+The median end-to-end ratio was **1.012×** (1.2% lower latency). The paired
+differences ranged from 0.002 to 1.369 seconds, so the measured differences
+are too small and variable to establish a reliable end-to-end speedup.
+
+All six runs produced byte-identical m/z and intensity arrays and the same
+fragment identifiers for all 4,000 exported peak entries across 40 predictions.
+Each query's full eight-candidate ranking and entropy scores matched exactly.
+The reference GABA-arginine structure ranked first in both queries, with entropy
+distances of 0.508695 for the CSF sample and 0.481223 for the standard.
+[Per-trial timings, prediction digest and full rankings](benchmarks/reports/iceberg-2.0-cpu.json)
+
+#### Reproduce on Linux x86-64
+
+From this branch, use `uv`, Cargo, `curl`, `tar` and `unzip` to set up the pinned
+CPU environment. The measured build used CPython 3.8.20 and Rust 1.100.1.
+
+```sh
+uv venv --python 3.8.20 .venv
+uv pip install --python .venv/bin/python -r benchmarks/requirements-iceberg-cpu.txt
+dgl_archive=.venv/dgl-0.8.2-py38_0.tar.bz2
+curl -fL https://conda.anaconda.org/dglteam/linux-64/dgl-0.8.2-py38_0.tar.bz2 -o "$dgl_archive"
+printf '%s  %s\n' 9b6958c70d6253d2cca3cef2fcef8bd46521ac02c7d668df7500c145e35b9430 "$dgl_archive" | sha256sum -c -
+tar -xjf "$dgl_archive" -C .venv lib/python3.8/site-packages/dgl lib/python3.8/site-packages/dgl-0.8.2-py3.8.egg-info
+uv pip install --python .venv/bin/python ./native/iceberg_wl
+```
+
+Download the weights from the upstream 2.0 README and prepare the Python baseline.
+The benchmark checks the SHA-256 of both checkpoints before loading them.
+
+```sh
+bench_dir=$(mktemp -d)
+curl -fL 'https://www.dropbox.com/scl/fo/d73o0o4u5ymr9ubtp3m7j/AL4r7e3p9ElV0ewBwDCScbM?rlkey=tr99zkzy208ol8aw0pfsdsf5v&dl=1' -o "$bench_dir/weights.zip"
+unzip "$bench_dir/weights.zip" iceberg_dag_gen_msg_best.ckpt iceberg_dag_inten_msg_best.ckpt -d "$bench_dir/weights"
+git worktree add --detach "$bench_dir/upstream" 74b510345015d0df24da9797d26842488931b36c
+git show --format= ec04eadf53028a6104e220fa976f4da1f3e985ea -- src/ms_pred/dag_pred/predict_smis.py | git -C "$bench_dir/upstream" apply
+```
+
+Use a CPU in the current affinity set (`taskset -pc $$`). The command below
+uses CPU 2, the core used for these measurements. Omit `--candidate-count 8`
+to run the full 60-candidate fixture. The output directory contains `report.json`,
+the predictions and ranking from each trial, and the logs.
+
+```sh
+taskset -c 2 .venv/bin/python benchmarks/benchmark_iceberg_inference.py \
+  --upstream-root "$bench_dir/upstream" --weights-dir "$bench_dir/weights" \
+  --output-dir "$bench_dir/run" --candidate-count 8 --repeats 3
+```
+
 ------------
 
 This repository contains implementations for the following spectrum simulator models predicting molecular tandem mass spectra from molecules: 

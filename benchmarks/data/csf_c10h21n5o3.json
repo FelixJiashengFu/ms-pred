@@ -1,0 +1,287 @@
+{
+  "formula": "C10H21N5O3",
+  "adduct": "[M+H]+",
+  "instrument": "Orbitrap",
+  "collision_energies_nce": [
+    10,
+    20,
+    30,
+    40,
+    50
+  ],
+  "reference": {
+    "name": "GABA-arginine",
+    "smiles": "N=C(N)NCCCC(NC(=O)CCCN)C(=O)O",
+    "inchikey": "RWVVCWHSHOUJBD-UHFFFAOYSA-N",
+    "reported_smiles": "C(C[C@@H](C(=O)O)NC(=O)CCCN)CN=C(N)N"
+  },
+  "queries": [
+    {
+      "name": "csf_unknown",
+      "path": "data/exp_specs/clinical/csf_unknown.ms",
+      "sha256": "44425a145f4e8feca2050c4437f5e9af1cbacbb5d6da3cec4fb72471f29d2692"
+    },
+    {
+      "name": "gaba_arg_standard",
+      "path": "data/exp_specs/clinical/gaba_arg_standard.ms",
+      "sha256": "a8cab81031360d667b4a775de2584d0939f86aa4341b0d45c1cd6114904884c9"
+    }
+  ],
+  "provenance": {
+    "candidate_source": "Runzhong Wang, formula-structure mapping of pubchem",
+    "candidate_source_url": "https://doi.org/10.5281/zenodo.15529765",
+    "candidate_source_date": "2025-05-27",
+    "candidate_source_license": "CC BY 4.0",
+    "candidate_source_license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "candidate_source_entry": "pubchem_formulae_inchikey.hdf5:C10H21N5O3",
+    "raw_candidate_count": 66,
+    "distinct_candidate_count": 60,
+    "candidate_filter": "ICEBERG 2.0 candidates_from_pubchem using RDKit 2022.09.5 (sanitized structures, stereochemistry removed, neutral exact-mass match, deduplicated by InChIKey)",
+    "upstream_commit": "74b510345015d0df24da9797d26842488931b36c",
+    "query_source": "ICEBERG 2.0 PubChem elucidation demo and measured spectra in data/exp_specs/clinical/",
+    "query_source_url": "https://doi.org/10.1038/s41592-026-03376-4",
+    "collision_energy_source": "The upstream demo interprets the numbers in the measured .ms headers as normalized collision energy despite the eV labels."
+  },
+  "candidates": [
+    {
+      "smiles": "CN(CC(=O)NCCCCC(N)C(=O)O)C(=N)N",
+      "inchikey": "AEXQKAPJNOKIBC-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "COC(=O)C(C)NC(=O)C(N)CCCN=C(N)N",
+      "inchikey": "AMVFYZAGZWTQKH-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NC1CN2CCC(=O)N2C1(NCCO)NCCO",
+      "inchikey": "BJQFGOMPCZRYES-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCC(C(=O)NCCNC(=O)N(C)C)C(N)=NO",
+      "inchikey": "BNDJGMGFKDJYPM-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CN=C(N)NCCCC(N)C(=O)NCC(=O)OC",
+      "inchikey": "BTRWSFUQWSJGES-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "[N-]=[N+]=NCCCC(=O)NCCCCC(N)C(O)O",
+      "inchikey": "CLARZBUINSDMCP-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "[N-]=[N+]=NCCCC(O)NCCCCC(N)C(=O)O",
+      "inchikey": "CYGLUNUYGFHQKI-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CN(C)CC(=O)NC(CCCN=C(N)N)C(=O)O",
+      "inchikey": "FABJUPCSBQLDRE-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NC1C(=O)N(CCO)N(CCO)C1N1CCCN1",
+      "inchikey": "FJPXKNCGVHJSIL-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NC1NC(=O)C2NCN(CCC(CO)CO)C2N1",
+      "inchikey": "FMTGSDSPHKLWPT-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CN([N+]([O-])=NOC1CCN(C(N)=O)C1)C(C)(C)C",
+      "inchikey": "FUOWOZIEFXCNFF-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CNC(C)C(=O)NC(CCCN=C(N)N)C(=O)O",
+      "inchikey": "FVALYKWWLCJECV-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCC(CC)(C(=O)NCCNC(N)=O)C(N)=NO",
+      "inchikey": "GBIQYCVGOGYIKE-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CC(O)CC(=O)NC(CCCN=C(N)N)C(N)=O",
+      "inchikey": "GBJGNHUKODPHPN-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "COCCC(C)CN1CNCN(C)C1=N[N+](=O)[O-]",
+      "inchikey": "GEKWQCPUXJOKCL-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCCCCCCCCN(N=O)C(=N)N[N+](=O)[O-]",
+      "inchikey": "GKQZQTIPTAKKPI-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CC(=O)NC(CCCC(N)N)(NC(C)=O)C(N)=O",
+      "inchikey": "HEVBWQHWWWCMCK-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CNCC(NC)C(=O)NCC(NC(C)=O)C(N)=O",
+      "inchikey": "JDFKWJNNGLCTNY-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCCCNC(=O)CCC(N)C(=O)O",
+      "inchikey": "JLRUVGHNBSHYMI-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "OC(O)CC1(C(O)NCC2N=NNN2)CCCC1",
+      "inchikey": "JRAPBVDGOZXFGN-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCN(C)C(=O)CCCN(CC(=O)O)N=C(N)N",
+      "inchikey": "KOJRMYSRSALMAI-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCCCC(NC(=O)CCO)C(N)=O",
+      "inchikey": "KPLKKVUIDOMKSX-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCCCCCC(=O)NC(O)C(N)=O",
+      "inchikey": "KSXHTPHQWBDVMR-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NCCCCC(NC(=O)CN)C(=O)NCC(N)=O",
+      "inchikey": "KUEQRYFVPCDABL-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCCCNC(=O)NCNC(=O)NCNC(C)=O",
+      "inchikey": "KXPVLEKOGQSSEK-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CC(C)C(N)C(=O)NCC(=O)NCCNC(N)=O",
+      "inchikey": "LMKXOPHJTGGLAE-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(NCCN1CCCCCCC1)NO[N+](=O)[O-]",
+      "inchikey": "MWCNHMCWNUTFFY-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NC1C(=O)N2CCCN2C1(NCCO)NCCO",
+      "inchikey": "MYWSVAFPYUHRNA-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CNC(=O)C(CN)NC(=O)C1CCCN1CON",
+      "inchikey": "NBJRTFXKRSLYON-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCCCNC(=O)C(N)CCC(=O)O",
+      "inchikey": "NTTWFXXQHUYNIN-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CC(N)C(=O)NC(CCCCN=C(N)N)C(=O)O",
+      "inchikey": "NZVBHBOPQWATLG-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCC(N)C(=O)NC(CCCN=C(N)N)C(=O)O",
+      "inchikey": "OKAUZKQITISHTE-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCC(N)C(=O)OC(=O)C(N)CCCN=C(N)N",
+      "inchikey": "PEOWUWLNEBLPEE-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CC(N)C(=O)NC(=O)C(N)CCCC(N)C(N)=O",
+      "inchikey": "PPXWZTCAHKGXAP-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CC(=O)NCCNC(=O)NCCNC(=O)N(C)C",
+      "inchikey": "PQBAEHOYLOEFTN-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCCCCC(CO)(C(N)=O)C(N)=O",
+      "inchikey": "PQFGDSOFFSZRHB-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "COC(NC(=O)CCCCCN=C(N)N)C(N)=O",
+      "inchikey": "QQMMFFURKSLQRR-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCCC(=O)NCCCC(N)C(=O)O",
+      "inchikey": "QSCBFANLJBSXRD-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCCNNC(=O)CCCCC(=O)NNC(N)=O",
+      "inchikey": "QYIJALUEMLUXBO-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCCC(NC(=O)CCCN)C(=O)O",
+      "inchikey": "RWVVCWHSHOUJBD-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCCC(N)C(=O)NCCCC(=O)O",
+      "inchikey": "SHQWSACTLXRHIY-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NCCCCC(NC(=O)C(N)CC(N)=O)C(N)=O",
+      "inchikey": "SPRMASYOJYWMSC-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NNC(=O)CCCCCN(CC(N)=O)CC(N)=O",
+      "inchikey": "UGBKMAGTRIEAHH-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CN(C)C(=O)NCCNC(=O)C(C)(C)C(N)=NO",
+      "inchikey": "UXABQHKQHBXNEM-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CNC(=O)C(CCCNC(N)=O)NC(=O)C(C)N",
+      "inchikey": "VCIOBHOOSUPKPM-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "COCCNCc1nnnn1CC(COC)OC",
+      "inchikey": "VEYLUTMSLCOUKI-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NCCCCC(N)C(=O)NCC(=O)NCC(N)=O",
+      "inchikey": "VLPZWKKPNPQHOB-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "COC(=O)CNC(=O)C(N)CCCCN=C(N)N",
+      "inchikey": "VRZKYZXLYMKTKT-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CN(CCCN)C(=O)CN(CC(N)=O)CC(N)=O",
+      "inchikey": "VTAATLJEZXUVKX-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCCCOC1C(N)CCCN1C(=N)N[N+](=O)[O-]",
+      "inchikey": "WGZDXYFVEHKSTD-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CNC(=O)NC(=O)C(C)NCCNC(=O)N(C)C",
+      "inchikey": "WZLSDDUXRALIBF-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NCCN(C(=O)C(N)CC(=O)O)N1CCNCC1",
+      "inchikey": "XJFSAIPBYXBDLS-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "N=C(N)NCCC(N)C(=O)NCCCCC(=O)O",
+      "inchikey": "YCJWCPAKWFVHIG-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CC(NNC(=O)OC(C)(C)C)C(=O)NCC(=N)N",
+      "inchikey": "YHOOQBUPSBEANX-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "NCCCCC(NC(=O)CNC(=O)CN)C(N)=O",
+      "inchikey": "YPAWNUYKOKCIJG-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CN(CC(=O)NC(CCCCN)C(=O)O)C(=N)N",
+      "inchikey": "ZAOBRHATHCDCCI-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "COCCNCc1nnnn1CCOCCOC",
+      "inchikey": "ZPHHCNILLUAZKS-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CC(=O)C(CO)NC(=O)C(N)CCCN=C(N)N",
+      "inchikey": "ZSMXAWBRARBFDU-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "C=NN(OC)C1CCC(N(N=C)O[NH+](C)[O-])CC1",
+      "inchikey": "ZYBLMSRROUMMHY-UHFFFAOYSA-N"
+    },
+    {
+      "smiles": "CCCOCCCN1CN=C(N[N+](=O)[O-])N(C)C1",
+      "inchikey": "ZYNRBGHHXCDLHG-UHFFFAOYSA-N"
+    }
+  ]
+}
