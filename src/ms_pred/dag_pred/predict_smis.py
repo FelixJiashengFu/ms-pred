@@ -124,9 +124,12 @@ def predict():
     inten_checkpoint = kwargs["inten_checkpoint"]
 
     gpu = kwargs["gpu"]
-    inten_model_obj = inten_model.IntenGNN.load_from_checkpoint(inten_checkpoint) #, map_location="cuda" if gpu else "cpu")
-    gen_model_obj = gen_model.FragGNN.load_from_checkpoint(gen_checkpoint) #, map_location="cuda" if gpu else "cpu")
     avail_gpu_num = torch.cuda.device_count()
+    if gpu and not avail_gpu_num:
+        raise RuntimeError("--gpu was requested but CUDA is unavailable")
+    map_location = None if gpu else "cpu"
+    inten_model_obj = inten_model.IntenGNN.load_from_checkpoint(inten_checkpoint, map_location=map_location)
+    gen_model_obj = gen_model.FragGNN.load_from_checkpoint(gen_checkpoint, map_location=map_location)
 
     # Build joint model class
 
@@ -185,17 +188,17 @@ def predict():
 
         def producer_func(batch):
             torch.set_num_threads(1)
-            if gpu and avail_gpu_num >= 0:
+            if gpu:
                 if kwargs["num_workers"] > 0:
                     worker_id = multiprocess.process.current_process()._identity[0]  # get worker id
                     gpu_id = worker_id % avail_gpu_num
                 else:
                     gpu_id = 0
                 device = f"cuda:{gpu_id}"
+                torch.cuda.set_device(gpu_id)  # avoids errors in pe_embedding under multithreading
             else:
                 device = "cpu"
             model.to(device)
-            torch.cuda.set_device(gpu_id) # avoids error in pe_embedding under multithreading. 
 
             # for batch in batched_entries:
             smis, spec_names, colli_eng_vals, adducts, instruments, precursor_mzs, h5_names = list(zip(*batch))
