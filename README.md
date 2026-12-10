@@ -1,5 +1,22 @@
 #  Mass Spectrum Predictors
 
+## ICEBERG 2.0 中文原理与推理示例
+
+咖啡因的分子式是 $\mathrm{C_8H_{10}N_4O_2}$。用各元素的单同位素质量求和，再加一个质子，就得到前体离子的 $m/z=195.087652$。在 QTOF、20 eV 下，ICEBERG 2.0 预测的最强碎片峰为 **138.06619**，MassBank 实测为 **138.0657**。两者相差 **+3.55 ppm**。工作台分支用这个例子，分别展示质量怎样算出、强度怎样预测，以及哪些结论需要实测数据支持。
+
+![同一咖啡因基峰的两个候选原子子图，以青绿色标出](https://raw.githubusercontent.com/FelixJiashengFu/ms-pred/iceberg-2.0-workbench/desktop/theory/caffeine-base-peak.svg)
+
+青绿色是模型保留的原子。左、右两个子图的元素组成相同，都能产生这个峰位。在该次推断中，它们分别贡献了该峰预测强度的 **99.73%** 和 **0.27%**。
+
+| 阅读入口 | 内容 |
+| --- | --- |
+| [质谱的物理与碎裂化学](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/PHYSICS-CHEMISTRY.md) | 电离与电荷、单同位素质量、碰撞能量、QTOF 和 Orbitrap 的测量原理 |
+| [模型的数学与算法](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/MODEL.md) | 图神经网络、候选碎片的生成与筛选、氢偏移、强度和谱峰合并 |
+| [一次真实的模型推断](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/TRACE.md) | 追溯咖啡因基峰的来源，查看对同一峰有贡献的原子子图 |
+| [咖啡因逐峰复算](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/CAFFEINE.md) | 用随库数据复算 14 个实测峰的匹配、质量误差、强度覆盖与相似度 |
+
+这些说明对应本仓库的 Windows 工作台和公开的 MassSpecGym 权重。[下载 ICEBERG 2.0 工作台](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.0.0) · [中文使用指南](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/README.md) · [ICEBERG 2.0 论文](https://www.nature.com/articles/s41592-026-03376-4)
+
 **Update 7/7/2026:** 
 - Introducing ICEBERG 2.1! It has a substantial GPU speedup, and we provide pretrained NIST'23 model. Checkout to the [ICEBERG 2.0 branch](https://github.com/coleygroup/ms-pred/tree/iceberg_2.0) if you want to run the earlier 2.0 model.
 - Introducing GLACIER! GLACIER is our state-of-the-art single-stage MS/MS simulator that is even faster and more accurate. Check the [introduction video](https://lnkd.in/p/g6jCsT7Y) and [our preprint](https://arxiv.org/abs/2606.29161).
