@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>ICEBERG 2.0 · 模型原理</title>
+<link rel="stylesheet" href="guide.css"><script defer src="guide.js"></script></head>
+<body><header><a class="brand" href="#model">ICEBERG <small>2.0</small></a>
+<strong>模型原理</strong>
+<a id="language" lang="en" hreflang="en" href="guide.en.html">English</a></header>
+<div class="reader"><nav aria-label="章节"><b>章节</b><a href="#model">模型推导</a><a href="#physics">质谱的物理与化学</a><a href="#trace">基峰的两个来源</a><a href="#caffeine">咖啡因逐峰复算</a><a href="#installation">安装与使用</a></nav>
+<main><article aria-labelledby="model">
+<h1 id="model">ICEBERG 2.0 的完整数学推导</h1>
+<p>咖啡因在 QTOF、20 eV 下的预测基峰为什么落在 <em>m/z</em> 138.06619？元素组成与电荷决定哪些峰位可达，生成网络挑选值得计算的碎片，强度网络决定各个候选获得多少信号。下面从原子特征推到最终峰表，再推导两个网络怎样从训练谱中学习。所有维数和默认路径对应本工作台的两份 MassSpecGym 权重。<a href="#physics">物理与化学背景</a> · <a href="../predict_iceberg.py">工作台入口</a> · <a href="https://www.nature.com/articles/s41592-026-03376-4">原始论文</a></p>
+<h2 id="model-s1">1. 从输入到模型张量</h2>
+<p>记母体为分子图 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>V</mi><mo>,</mo><mi>E</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">M=(V,E)</annotation></semantics></math>，碎片为其保留的原子子集 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>F</mi><annotation encoding="application/x-tex">F</annotation></semantics></math>，实验条件为离子形式、仪器类别和碰撞能量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>E</mi><mi>c</mi></msub><annotation encoding="application/x-tex">E_c</annotation></semantics></math>（eV）。工作台要求一个连通、电中性的输入分子。联合模型默认删除立体标记，经 InChI 往返得到统一的原子顺序。被这一步消去的立体差异无法从后续输入恢复。对单电荷前体，工作台从中性单同位素质量加上所选的离子质量偏移。这个前体值传入模型接口；此版本编码器拼入节点的实验条件是离子形式、仪器和能量。<a href="../predict_iceberg.py">输入检查</a> · <a href="../../src/ms_pred/dag_pred/joint_model.py">联合模型</a></p>
+<table>
+<colgroup>
+<col style="width: 27%" />
+<col style="width: 36%" />
+<col style="width: 36%" />
+</colgroup>
+<thead>
+<tr>
+<th>实际权重和张量</th>
+<th style="text-align: right;">Generate</th>
+<th style="text-align: right;">Score</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>每个原子的结构特征数</td>
+<td style="text-align: right;">46</td>
+<td style="text-align: right;">32</td>
+</tr>
+<tr>
+<td>附加的离子、能量、仪器特征</td>
+<td style="text-align: right;">19 + 64 + 2</td>
+<td style="text-align: right;">19 + 64 + 2</td>
+</tr>
+<tr>
+<td>输入投影 → 隐藏维数</td>
+<td style="text-align: right;">131 → 512</td>
+<td style="text-align: right;">117 → 256</td>
+</tr>
+<tr>
+<td>门控图消息传递轮数</td>
+<td style="text-align: right;">6</td>
+<td style="text-align: right;">4</td>
+</tr>
+<tr>
+<td>碎片集合 Transformer</td>
+<td style="text-align: right;">无</td>
+<td style="text-align: right;">3 层，每层 8 头</td>
+</tr>
+<tr>
+<td>任务输出</td>
+<td style="text-align: right;">每个真实原子 1 个展开评分</td>
+<td style="text-align: right;">每个碎片 26 个强度分值和 26 个分配分值</td>
+</tr>
+</tbody>
+</table>
+<p>共同的 32 维由元素类别（18 维）、元素组别（8 维）和附着氢数（6 维）组成。每条键产生两个方向的边。Generate 额外计算 14 个随机游走特征。设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>w</mi><mrow><mi>v</mi><mi>u</mi></mrow></msub><annotation encoding="application/x-tex">w_{vu}</annotation></semantics></math> 为实现中的键类型权重，以出边总权重归一化得到转移矩阵 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math>，则第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math> 个特征是从原子 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math> 出发、走 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math> 步回到自身的概率。无出边的行取零。<a href="../../src/ms_pred/dag_pred/dag_data.py">图特征构造</a> · <a href="../../src/ms_pred/nn_utils/nn_utils.py">随机游走实现</a></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi>v</mi><mi>u</mi></mrow></msub><mo>=</mo><mfrac><msub><mi>w</mi><mrow><mi>v</mi><mi>u</mi></mrow></msub><mrow><munder><mo>∑</mo><mi>j</mi></munder><msub><mi>w</mi><mrow><mi>v</mi><mi>j</mi></mrow></msub></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>ρ</mi><mi>v</mi></msub><mo>=</mo><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">(</mo><mo stretchy="false" form="prefix">(</mo><msup><mi>P</mi><mn>1</mn></msup><msub><mo stretchy="false" form="postfix">)</mo><mrow><mi>v</mi><mi>v</mi></mrow></msub><mo>,</mo><mi>…</mi><mo>,</mo><mo stretchy="false" form="prefix">(</mo><msup><mi>P</mi><mn>14</mn></msup><msub><mo stretchy="false" form="postfix">)</mo><mrow><mi>v</mi><mi>v</mi></mrow></msub><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">P_{vu}=\frac{w_{vu}}{\sum_j w_{vj}},\qquad
+\rho_v=\big((P^1)_{vv},\ldots,(P^{14})_{vv}\big).</annotation></semantics></math></p>
+<p>离子形式用 11 个类别位和 8 个附加属性位编码，面板提供其中两个单电荷选项。仪器使用二元 one-hot。下面的 32 个尺度各产生一个正弦和一个余弦特征，一共 64 维。相同结构在不同能量下沿用相同的图，但每个原子获得不同的条件输入。代码为缺失能量预留全零向量，面板要求输入有限正数。<a href="../../src/ms_pred/common/chem_utils.py">特征常数</a> · <a href="../../src/ms_pred/dag_pred/gen_model.py">条件编码</a></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mi>j</mi></msub><mo>=</mo><msup><mn>10000</mn><mrow><mn>2</mn><mi>j</mi><mi>/</mi><mn>64</mn></mrow></msup><mo>,</mo><mspace width="1.0em"></mspace><mi>j</mi><mo>=</mo><mn>0</mn><mo>,</mo><mi>…</mi><mo>,</mo><mn>31</mn><mo>,</mo><mspace width="2.0em"></mspace><mi>e</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>E</mi><mi>c</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">(</mo><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">sin</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>E</mi><mi>c</mi></msub><mi>/</mi><msub><mi>d</mi><mi>j</mi></msub><mo stretchy="false" form="postfix">)</mo><msub><mo stretchy="false" form="postfix">)</mo><mi>j</mi></msub><mo>,</mo><mo stretchy="false" form="prefix">(</mo><mrow><mi mathvariant="normal">cos</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>E</mi><mi>c</mi></msub><mi>/</mi><msub><mi>d</mi><mi>j</mi></msub><mo stretchy="false" form="postfix">)</mo><msub><mo stretchy="false" form="postfix">)</mo><mi>j</mi></msub><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">d_j=10000^{2j/64},\quad j=0,\ldots,31,\qquad
+e(E_c)=\big((\sin(E_c/d_j))_j,(\cos(E_c/d_j))_j\big).</annotation></semantics></math></p>
+<h2 id="model-s2">2. 原子怎样交换信息</h2>
+<p>将结构特征与条件向量拼接为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mi>v</mi></msub><annotation encoding="application/x-tex">x_v</annotation></semantics></math>，先作线性投影 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>h</mi><mi>v</mi><mrow><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow></msubsup><mo>=</mo><msub><mi>W</mi><mn>0</mn></msub><msub><mi>x</mi><mi>v</mi></msub><mo>+</mo><msub><mi>b</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">h_v^{(0)}=W_0x_v+b_0</annotation></semantics></math>。在一次门控图神经网络（GGNN）更新中，每种键类型 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>b</mi><annotation encoding="application/x-tex">b</annotation></semantics></math> 有自己的仿射变换。向原子 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math> 传入的所有邻居消息相加，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>v</mi></msub><annotation encoding="application/x-tex">a_v</annotation></semantics></math>。写 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><msubsup><mi>h</mi><mi>v</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>t</mi><mo stretchy="false" form="postfix">)</mo></mrow></msubsup></mrow><annotation encoding="application/x-tex">h=h_v^{(t)}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>a</mi><mo>=</mo><msub><mi>a</mi><mi>v</mi></msub></mrow><annotation encoding="application/x-tex">a=a_v</annotation></semantics></math>，符号 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>⊙</mi><annotation encoding="application/x-tex">\odot</annotation></semantics></math> 表示逐元素乘法。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mi>v</mi></msub><mo>=</mo><munder><mo>∑</mo><mrow><mi>u</mi><mo>∈</mo><mi mathvariant="script">𝒩</mi><mo stretchy="false" form="prefix">(</mo><mi>v</mi><mo stretchy="false" form="postfix">)</mo></mrow></munder><mo stretchy="false" form="prefix">(</mo><msub><mi>W</mi><mrow><mi>b</mi><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo>,</mo><mi>v</mi><mo stretchy="false" form="postfix">)</mo></mrow></msub><msubsup><mi>h</mi><mi>u</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>t</mi><mo stretchy="false" form="postfix">)</mo></mrow></msubsup><mo>+</mo><msub><mi>b</mi><mrow><mi>b</mi><mo stretchy="false" form="prefix">(</mo><mi>u</mi><mo>,</mo><mi>v</mi><mo stretchy="false" form="postfix">)</mo></mrow></msub><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">a_v=\sum_{u\in\mathcal N(v)}(W_{b(u,v)}h_u^{(t)}+b_{b(u,v)}).</annotation></semantics></math></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi>r</mi></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mi>σ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>W</mi><mi>r</mi></msub><mi>a</mi><mo>+</mo><msub><mi>b</mi><mi>r</mi></msub><mo>+</mo><msub><mi>U</mi><mi>r</mi></msub><mi>h</mi><mo>+</mo><msub><mi>c</mi><mi>r</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi>z</mi></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mi>σ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>W</mi><mi>z</mi></msub><mi>a</mi><mo>+</mo><msub><mi>b</mi><mi>z</mi></msub><mo>+</mo><msub><mi>U</mi><mi>z</mi></msub><mi>h</mi><mo>+</mo><msub><mi>c</mi><mi>z</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi>n</mi></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mrow><mi mathvariant="normal">tanh</mi><mo>&#8289;</mo></mrow><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">(</mo><msub><mi>W</mi><mi>n</mi></msub><mi>a</mi><mo>+</mo><msub><mi>b</mi><mi>n</mi></msub><mo>+</mo><mi>r</mi><mo>⊙</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>U</mi><mi>n</mi></msub><mi>h</mi><mo>+</mo><msub><mi>c</mi><mi>n</mi></msub><mo stretchy="false" form="postfix">)</mo><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">)</mo><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msubsup><mi>h</mi><mi>v</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>t</mi><mo>+</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo></mrow></msubsup></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><mi>z</mi><mo stretchy="false" form="postfix">)</mo><mo>⊙</mo><mi>n</mi><mo>+</mo><mi>z</mi><mo>⊙</mo><mi>h</mi><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+r&amp;=\sigma(W_r a+b_r+U_r h+c_r),\\
+z&amp;=\sigma(W_z a+b_z+U_z h+c_z),\\
+n&amp;=\tanh\big(W_n a+b_n+r\odot(U_n h+c_n)\big),\\
+h_v^{(t+1)}&amp;=(1-z)\odot n+z\odot h .
+\end{aligned}</annotation></semantics></math></p>
+<p>重置门 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math> 调节旧状态对候选状态的贡献，更新门 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>z</mi><annotation encoding="application/x-tex">z</annotation></semantics></math> 调节保留多少旧状态。图卷积在各轮复用参数。对于图 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>F</mi><annotation encoding="application/x-tex">F</annotation></semantics></math>，对最后一轮的原子状态取平均得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>g</mi><mi>F</mi></msub><annotation encoding="application/x-tex">g_F</annotation></semantics></math>，同样计算母体表示 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>g</mi><mi>M</mi></msub><annotation encoding="application/x-tex">g_M</annotation></semantics></math>。在同一阶段内，母体和碎片共用编码器；Generate 和 Score 各自具有独立学习的权重。<a href="../../src/ms_pred/nn_utils/dgl_modules.py">门控卷积</a> · <a href="../../src/ms_pred/nn_utils/nn_utils.py">图网络与读取</a></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>g</mi><mi>F</mi></msub><mo>=</mo><mfrac><mn>1</mn><mrow><mo stretchy="false" form="prefix">|</mo><msub><mi>V</mi><mi>F</mi></msub><mo stretchy="false" form="prefix">|</mo></mrow></mfrac><munder><mo>∑</mo><mrow><mi>v</mi><mo>∈</mo><msub><mi>V</mi><mi>F</mi></msub></mrow></munder><msubsup><mi>h</mi><mi>v</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mo stretchy="false" form="postfix">)</mo></mrow></msubsup><mi>.</mi></mrow><annotation encoding="application/x-tex">g_F=\frac{1}{|V_F|}\sum_{v\in V_F}h_v^{(T)}.</annotation></semantics></math></p>
+<h2 id="model-s3">3. 从原子评分得到候选碎片图</h2>
+<p>设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>f</mi><mi>F</mi></msub><annotation encoding="application/x-tex">f_F</annotation></semantics></math> 是碎片的 18 维元素计数，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>b</mi><mi>F</mi></msub><annotation encoding="application/x-tex">b_F</annotation></semantics></math> 是节点记录的累计断键权重。对常规计数 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi><mo>=</mo><mn>0</mn><mo>,</mo><mi>…</mi><mo>,</mo><mn>254</mn></mrow><annotation encoding="application/x-tex">n=0,\ldots,254</annotation></semantics></math>，每个元素的数目用 8 个绝对正弦表示；对所有元素拼接得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>ϕ</mi><mo stretchy="false" form="prefix">(</mo><mi>f</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\phi(f)</annotation></semantics></math> 的 144 维。这样，网络同时得到保留部分和缺失部分的组成。断键特征 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>o</mi><mi>F</mi></msub><annotation encoding="application/x-tex">o_F</annotation></semantics></math> 是 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mi mathvariant="normal">min</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>b</mi><mi>F</mi></msub><mo>,</mo><mn>6</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\min(b_F,6)</annotation></semantics></math> 的 7 维 one-hot。用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mo stretchy="false" form="postfix">‖</mo><annotation encoding="application/x-tex">\Vert</annotation></semantics></math> 表示拼接，生成器在每个原子上构造向量并计算评分。<a href="../../src/ms_pred/nn_utils/form_embedder.py">计数编码</a> · <a href="../../src/ms_pred/dag_pred/gen_model.py">生成器前向计算</a></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>ϕ</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>n</mi><mo stretchy="false" form="postfix">)</mo></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mrow><mo stretchy="true" form="prefix">|</mo><mi mathvariant="normal">sin</mi><mo stretchy="false" form="prefix">(</mo><mn>2</mn><mi>π</mi><mi>n</mi><mi>/</mi><msup><mn>2</mn><mi>j</mi></msup><mo stretchy="false" form="postfix">)</mo><mo stretchy="true" form="postfix">|</mo></mrow><mo>,</mo><mspace width="1.0em"></mspace><mi>j</mi><mo>=</mo><mn>2</mn><mo>,</mo><mi>…</mi><mo>,</mo><mn>9</mn><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>t</mi><mi>v</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msub><mi>g</mi><mi>M</mi></msub><mo stretchy="false" form="postfix">‖</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>g</mi><mi>M</mi></msub><mo>−</mo><msub><mi>g</mi><mi>F</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">‖</mo><msubsup><mi>h</mi><mi>v</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>T</mi><mo stretchy="false" form="postfix">)</mo></mrow></msubsup><mo stretchy="false" form="postfix">‖</mo><msub><mi>o</mi><mi>F</mi></msub><mo stretchy="false" form="postfix">‖</mo><mi>ϕ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>f</mi><mi>F</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">‖</mo><mi>ϕ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>f</mi><mi>M</mi></msub><mo>−</mo><msub><mi>f</mi><mi>F</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>s</mi><mi>v</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msubsup><mi>w</mi><mn>2</mn><mi>⊤</mi></msubsup><mrow><mi mathvariant="normal">ReLU</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>W</mi><mn>1</mn></msub><msub><mi>t</mi><mi>v</mi></msub><mo>+</mo><msub><mi>b</mi><mn>1</mn></msub><mo stretchy="false" form="postfix">)</mo><mo>+</mo><msub><mi>b</mi><mn>2</mn></msub><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>p</mi><mi>v</mi></msub><mo>=</mo><mi>σ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>s</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+\phi_j(n)&amp;=\left|\sin(2\pi n/2^j)\right|,\quad j=2,\ldots,9,\\
+t_v&amp;=g_M\Vert(g_M-g_F)\Vert h_v^{(T)}\Vert o_F\Vert\phi(f_F)\Vert\phi(f_M-f_F),\\
+s_v&amp;=w_2^\top\operatorname{ReLU}(W_1t_v+b_1)+b_2,\qquad p_v=\sigma(s_v).
+\end{aligned}</annotation></semantics></math></p>
+<p>这里 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>t</mi><mi>v</mi></msub><annotation encoding="application/x-tex">t_v</annotation></semantics></math> 的长度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mo>×</mo><mn>512</mn><mo>+</mo><mn>7</mn><mo>+</mo><mn>2</mn><mo>×</mo><mn>144</mn><mo>=</mo><mn>1831</mn></mrow><annotation encoding="application/x-tex">3\times512+7+2\times144=1831</annotation></semantics></math>。每个原子独立经过 sigmoid，因此多个原子都可能得到高分。移除一个原子后，在剩余图中枚举非空连通分量，每个分量成为候选子图。每一步的原子集都严格缩小。不同移除顺序可能到达相同子图，所以合并路径后得到有向无环图。根分数为 1，沿已探索路径依次乘上所选原子的评分。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mrow><mi mathvariant="normal">n</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">w</mi></mrow></msub><mo>=</mo><msub><mi>P</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">t</mi></mrow></msub><mspace width="0.167em"></mspace><msub><mi>p</mi><mi>v</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mi>P</mi><mo stretchy="false" form="prefix">(</mo><mi>π</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><munder><mo>∏</mo><mrow><mi>j</mi><mo>∈</mo><mi>π</mi></mrow></munder><msub><mi>p</mi><mi>j</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">P_{\mathrm{new}}=P_{\mathrm{parent}}\,p_v,\qquad
+P(\pi)=\prod_{j\in\pi}p_j .</annotation></semantics></math></p>
+<p>解码器逐层按候选展开评分排序。结构哈希相同的记录保留已遇到的较高分数，并记录父节点。对同一分子式，另一个经验准则保留原图边界切割代价最低的候选，允许并列。令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>∂</mi><mi>F</mi></mrow><annotation encoding="application/x-tex">\partial F</annotation></semantics></math> 为原图中恰好一端在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>F</mi><annotation encoding="application/x-tex">F</annotation></semantics></math> 内的键，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>w</mi><mi>e</mi></msub><annotation encoding="application/x-tex">w_e</annotation></semantics></math> 为实现的键类型权重（单、双、三键为 1、2、3），则</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo stretchy="false" form="prefix">(</mo><mi>F</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><munder><mo>∑</mo><mrow><mi>e</mi><mo>∈</mo><mi>∂</mi><mi>F</mi></mrow></munder><msub><mi>w</mi><mi>e</mi></msub><mrow><mo stretchy="true" form="prefix">{</mo><mtable><mtr><mtd columnalign="left" style="text-align: left"><mn>2</mn><mo>,</mo></mtd><mtd columnalign="left" style="text-align: left"><mi>e</mi><mrow><mspace width="0.333em"></mspace><mtext mathvariant="normal"> is C–C</mtext></mrow><mo>,</mo></mtd></mtr><mtr><mtd columnalign="left" style="text-align: left"><mn>1</mn><mo>,</mo></mtd><mtd columnalign="left" style="text-align: left"><mtext mathvariant="normal">otherwise</mtext><mi>.</mi></mtd></mtr></mtable></mrow></mrow><annotation encoding="application/x-tex">C(F)=\sum_{e\in\partial F}w_e
+\begin{cases}2,&amp;e\text{ is C--C},\\1,&amp;\text{otherwise}.\end{cases}</annotation></semantics></math></p>
+<p>初始阈值为 0，候选数足够多时以当前第 100 名的分数剪枝。母体深度为 0，默认搜索到深度 3，最后至多将 100 个节点交给 Score。图中一条边代表一次搜索操作。要把某一条路径解释为实验中的反应机理，需要独立化学证据。<a href="../../src/ms_pred/dag_pred/gen_model.py">搜索与剪枝</a> · <a href="../../src/ms_pred/magma/fragmentation.py">连通分量与断键代价</a></p>
+<h2 id="model-s4">4. 从原子集合推导候选峰位</h2>
+<p>记 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>m</mi><mn>0</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>F</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">m_0(F)</annotation></semantics></math> 为保留的原子及它们在母体上所带氢的单同位素质量，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mi>F</mi></msub><annotation encoding="application/x-tex">h_F</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>h</mi><mi>M</mi></msub><annotation encoding="application/x-tex">h_M</annotation></semantics></math> 分别为碎片与母体的原有氢数。设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math> 为氢原子数的整数偏移，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mi>+</mi><mn>1</mn></mrow><annotation encoding="application/x-tex">s=+1</annotation></semantics></math> 对应正离子，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>s</mi><mo>=</mo><mi>−</mi><mn>1</mn></mrow><annotation encoding="application/x-tex">s=-1</annotation></semantics></math> 对应负离子。两份工作台离子选项都只有一个电荷。对其两类通道，峰位数值与允许的整数范围为</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi>x</mi><mo stretchy="false" form="prefix">(</mo><mi>F</mi><mo>,</mo><mi>k</mi><mo>,</mo><mi>c</mi><mo stretchy="false" form="postfix">)</mo></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msub><mi>m</mi><mn>0</mn></msub><mo stretchy="false" form="prefix">(</mo><mi>F</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mi>k</mi><mspace width="0.167em"></mspace><mi>m</mi><mo stretchy="false" form="prefix">(</mo><msup><mrow></mrow><mn>1</mn></msup><mi mathvariant="normal">H</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><msub><mi mathvariant="normal">Δ</mi><mi>c</mi></msub><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi mathvariant="normal">Δ</mi><mrow><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">t</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mi>s</mi><mspace width="0.167em"></mspace><mo stretchy="false" form="prefix">[</mo><mi>m</mi><mo stretchy="false" form="prefix">(</mo><msup><mrow></mrow><mn>1</mn></msup><mi mathvariant="normal">H</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><msub><mi>m</mi><mi>e</mi></msub><mo stretchy="false" form="postfix">]</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi mathvariant="normal">Δ</mi><mrow><mi mathvariant="normal">e</mi><mi mathvariant="normal">l</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">n</mi></mrow></msub><mo>=</mo><mi>−</mi><mi>s</mi><mspace width="0.167em"></mspace><msub><mi>m</mi><mi>e</mi></msub><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi>−</mi><mrow><mi mathvariant="normal">min</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>6</mn><mo>,</mo><msub><mi>b</mi><mi>F</mi></msub><mo>,</mo><msub><mi>h</mi><mi>F</mi></msub><mo stretchy="false" form="postfix">)</mo></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>≤</mo><mi>k</mi><mo>≤</mo><mrow><mi mathvariant="normal">min</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>6</mn><mo>,</mo><msub><mi>b</mi><mi>F</mi></msub><mo>,</mo><msub><mi>h</mi><mi>M</mi></msub><mo>−</mo><msub><mi>h</mi><mi>F</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+x(F,k,c)&amp;=m_0(F)+k\,m({}^{1}\mathrm H)+\Delta_c,\\
+\Delta_{\mathrm{adduct}}&amp;=s\,[m({}^{1}\mathrm H)-m_e],\qquad
+\Delta_{\mathrm{electron}}=-s\,m_e,\\
+-\min(6,b_F,h_F)&amp;\le k\le \min(6,b_F,h_M-h_F).
+\end{aligned}</annotation></semantics></math></p>
+<p>第一类沿用所选质子化或去质子化的质量偏移，第二类只作电荷对应的电子质量修正，容纳电荷迁移的候选解释。每个碎片分配 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mn>13</mn><mo>=</mo><mn>26</mn></mrow><annotation encoding="application/x-tex">2\times13=26</annotation></semantics></math> 个槽，再用上式屏蔽无效槽。根节点的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mi>F</mi></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">b_F=0</annotation></semantics></math>，因而只允许 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">k=0</annotation></semantics></math>。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>b</mi><mi>F</mi></msub><annotation encoding="application/x-tex">b_F</annotation></semantics></math> 来自解码器逐步记录的键权重，与上一节对原图边界重新计算的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo stretchy="false" form="prefix">(</mo><mi>F</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">C(F)</annotation></semantics></math> 含义不同。<a href="../../src/ms_pred/magma/fragmentation.py">氢数与基础质量</a> · <a href="../../src/ms_pred/dag_pred/dag_data.py">电荷与质量通道</a></p>
+<h2 id="model-s5">5. 从整组碎片推导各通道的强度</h2>
+<p>Score 用自己的四轮 GGNN 再次编码母体和碎片。它将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>g</mi><mi>M</mi></msub><annotation encoding="application/x-tex">g_M</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>g</mi><mi>M</mi></msub><mo>−</mo><msub><mi>g</mi><mi>F</mi></msub></mrow><annotation encoding="application/x-tex">g_M-g_F</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>g</mi><mi>F</mi></msub><annotation encoding="application/x-tex">g_F</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>o</mi><mi>F</mi></msub><annotation encoding="application/x-tex">o_F</annotation></semantics></math> 和两组分子式编码拼接，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mo>×</mo><mn>256</mn><mo>+</mo><mn>7</mn><mo>+</mo><mn>2</mn><mo>×</mo><mn>144</mn><mo>=</mo><mn>1063</mn></mrow><annotation encoding="application/x-tex">3\times256+7+2\times144=1063</annotation></semantics></math> 维。经过线性层、ReLU 和输出线性层后，每个碎片成为一行 256 维向量，组成矩阵 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>X</mi><annotation encoding="application/x-tex">X</annotation></semantics></math>。训练用到的 dropout 在工作台评估模式中关闭。<a href="../../src/ms_pred/dag_pred/inten_model.py">强度网络</a></p>
+<p>在一层集合注意力中，头 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>h</mi><annotation encoding="application/x-tex">h</annotation></semantics></math> 把每行分别投影为查询、键和值（偏置略写）。八个头各用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>d</mi><mi>h</mi></msub><mo>=</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">d_h=32</annotation></semantics></math> 维。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>M</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi></mrow></msub><annotation encoding="application/x-tex">M_{\mathrm{pad}}</annotation></semantics></math> 在有效键位置为 0，在填充键位置屏蔽该列；softmax 在每个查询行上运算。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>Q</mi><mi>h</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mi>X</mi><msub><mi>W</mi><mrow><mi>Q</mi><mi>h</mi></mrow></msub><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>K</mi><mi>h</mi></msub><mo>=</mo><mi>X</mi><msub><mi>W</mi><mrow><mi>K</mi><mi>h</mi></mrow></msub><mo>,</mo><mspace width="1.0em"></mspace><msub><mi>V</mi><mi>h</mi></msub><mo>=</mo><mi>X</mi><msub><mi>W</mi><mrow><mi>V</mi><mi>h</mi></mrow></msub><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>A</mi><mi>h</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msub><mrow><mi mathvariant="normal">softmax</mi><mo>&#8289;</mo></mrow><mrow><mi mathvariant="normal">r</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">w</mi></mrow></msub><mrow><mo stretchy="true" form="prefix">(</mo><msub><mi>Q</mi><mi>h</mi></msub><msubsup><mi>K</mi><mi>h</mi><mi>⊤</mi></msubsup><mi>/</mi><msqrt><mn>32</mn></msqrt><mo>+</mo><msub><mi>M</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">d</mi></mrow></msub><mo stretchy="true" form="postfix">)</mo></mrow><msub><mi>V</mi><mi>h</mi></msub><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi>Y</mi></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mrow><mi mathvariant="normal">LN</mi><mo>&#8289;</mo></mrow><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">(</mo><mi>X</mi><mo>+</mo><mo stretchy="false" form="prefix">[</mo><msub><mi>A</mi><mn>1</mn></msub><mo stretchy="false" form="postfix">‖</mo><mi>⋯</mi><mo stretchy="false" form="postfix">‖</mo><msub><mi>A</mi><mn>8</mn></msub><mo stretchy="false" form="postfix">]</mo><msub><mi>W</mi><mi>O</mi></msub><mo>+</mo><msub><mi>b</mi><mi>O</mi></msub><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">)</mo><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msup><mi>X</mi><mo>′</mo></msup></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mrow><mi mathvariant="normal">LN</mi><mo>&#8289;</mo></mrow><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">(</mo><mi>Y</mi><mo>+</mo><mrow><mi mathvariant="normal">FFN</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>Y</mi><mo stretchy="false" form="postfix">)</mo><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">)</mo><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+Q_h&amp;=XW_{Qh},\quad K_h=XW_{Kh},\quad V_h=XW_{Vh},\\
+A_h&amp;=\operatorname{softmax}_{\mathrm{row}}
+\left(Q_hK_h^\top/\sqrt{32}+M_{\mathrm{pad}}\right)V_h,\\
+Y&amp;=\operatorname{LN}\big(X+[A_1\Vert\cdots\Vert A_8]W_O+b_O\big),\\
+X&#39;&amp;=\operatorname{LN}\big(Y+\operatorname{FFN}(Y)\big).
+\end{aligned}</annotation></semantics></math></p>
+<p>前馈网络为 256 → 1024 → 256，两层之间用 ReLU；两次层归一化都位于残差相加之后。连续三层让某个碎片的输出随同一母体的其他候选而变化。最终两个独立线性头各将 256 维映成 26 维，得到每个通道 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>F</mi><mo>,</mo><mi>k</mi><mo>,</mo><mi>c</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">i=(F,k,c)</annotation></semantics></math> 的强度分值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>u</mi><mi>i</mi></msub><annotation encoding="application/x-tex">u_i</annotation></semantics></math> 和分配分值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>i</mi></msub><annotation encoding="application/x-tex">a_i</annotation></semantics></math>。<a href="../../src/ms_pred/nn_utils/transformer_layer.py">注意力与层归一化</a> · <a href="../../src/ms_pred/dag_pred/inten_model.py">双输出头</a></p>
+<p>模型内部用 0 至 1500 的 15,000 个等距边界组织附近的质量值。令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mi>j</mi></msub><mo>=</mo><mn>1500</mn><mi>j</mi><mi>/</mi><mn>14999</mn></mrow><annotation encoding="application/x-tex">b_j=1500j/14999</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi><mo>=</mo><mn>0</mn><mo>,</mo><mi>…</mi><mo>,</mo><mn>14999</mn></mrow><annotation encoding="application/x-tex">j=0,\ldots,14999</annotation></semantics></math>。推断时选择第一个大于或等于候选质量的边界，高于上界时归入末组。设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>B</mi><annotation encoding="application/x-tex">B</annotation></semantics></math> 为同组有效通道的集合。先对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>i</mi></msub><annotation encoding="application/x-tex">a_i</annotation></semantics></math> 做组内 softmax，再加权合并强度分值并经过 sigmoid，最后按原权重分回各通道。空组输出零。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>α</mi><mi>i</mi></msub><mo>=</mo><mfrac><msup><mi>e</mi><msub><mi>a</mi><mi>i</mi></msub></msup><mrow><munder><mo>∑</mo><mrow><mi>j</mi><mo>∈</mo><mi>B</mi></mrow></munder><msup><mi>e</mi><msub><mi>a</mi><mi>j</mi></msub></msup></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><msub><mover><mi>u</mi><mo accent="true">‾</mo></mover><mi>B</mi></msub><mo>=</mo><munder><mo>∑</mo><mrow><mi>j</mi><mo>∈</mo><mi>B</mi></mrow></munder><msub><mi>α</mi><mi>j</mi></msub><msub><mi>u</mi><mi>j</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>I</mi><mi>B</mi></msub><mo>=</mo><mi>σ</mi><mo stretchy="false" form="prefix">(</mo><msub><mover><mi>u</mi><mo accent="true">‾</mo></mover><mi>B</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>I</mi><mi>i</mi></msub><mo>=</mo><msub><mi>α</mi><mi>i</mi></msub><msub><mi>I</mi><mi>B</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">\alpha_i=\frac{e^{a_i}}{\sum_{j\in B}e^{a_j}},\qquad
+\bar u_B=\sum_{j\in B}\alpha_j u_j,\qquad
+I_B=\sigma(\bar u_B),\qquad I_i=\alpha_i I_B .</annotation></semantics></math></p>
+<p>因为权重和为 1，分回各通道后仍有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mo>∑</mo><mrow><mi>i</mi><mo>∈</mo><mi>B</mi></mrow></msub><msub><mi>I</mi><mi>i</mi></msub><mo>=</mo><msub><mi>I</mi><mi>B</mi></msub></mrow><annotation encoding="application/x-tex">\sum_{i\in B}I_i=I_B</annotation></semantics></math>。例如池化后的强度为 0.6，两项分配权重为 0.8 和 0.2，就得到 0.48 和 0.12。由 softmax 的导数可进一步得出下面两式。提高一个通道的分配分数，只有在该通道的强度分值超过组均值时才会提高整组强度；与此同时，该通道自身的分配份额会上升。<a href="../../src/ms_pred/dag_pred/inten_model.py">分组、屏蔽与强度分配</a></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mi>∂</mi><msub><mi>I</mi><mi>B</mi></msub></mrow><mrow><mi>∂</mi><msub><mi>u</mi><mi>j</mi></msub></mrow></mfrac><mo>=</mo><msub><mi>I</mi><mi>B</mi></msub><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>I</mi><mi>B</mi></msub><mo stretchy="false" form="postfix">)</mo><msub><mi>α</mi><mi>j</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mfrac><mrow><mi>∂</mi><msub><mi>I</mi><mi>B</mi></msub></mrow><mrow><mi>∂</mi><msub><mi>a</mi><mi>j</mi></msub></mrow></mfrac><mo>=</mo><msub><mi>I</mi><mi>B</mi></msub><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>I</mi><mi>B</mi></msub><mo stretchy="false" form="postfix">)</mo><msub><mi>α</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">(</mo><msub><mi>u</mi><mi>j</mi></msub><mo>−</mo><msub><mover><mi>u</mi><mo accent="true">‾</mo></mover><mi>B</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">\frac{\partial I_B}{\partial u_j}=I_B(1-I_B)\alpha_j,\qquad
+\frac{\partial I_B}{\partial a_j}=I_B(1-I_B)\alpha_j(u_j-\bar u_B).</annotation></semantics></math></p>
+<h2 id="model-s6">6. 从模型输出到可复核的谱峰</h2>
+<p>联合模型在同一原子掩码下，将与已记录质量相差小于 0.0001 的重复通道累加强度。工作台再保留正质量、正强度条目，将质量舍入到小数点后五位，并按该键合并。设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mover><mi>I</mi><mo accent="true">̃</mo></mover><mi>r</mi></msub><annotation encoding="application/x-tex">\tilde I_r</annotation></semantics></math> 与 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mover><mi>x</mi><mo accent="true">̃</mo></mover><mi>r</mi></msub><annotation encoding="application/x-tex">\tilde x_r</annotation></semantics></math> 是第一轮合并后的强度和峰位，最终 CSV 的相对强度为</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><munder><mo>∑</mo><mrow><mi>r</mi><mo>:</mo><mspace width="0.167em"></mspace><mrow><mi mathvariant="normal">round</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mover><mi>x</mi><mo accent="true">̃</mo></mover><mi>r</mi></msub><mo>,</mo><mn>5</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mi>x</mi></mrow></munder><msub><mover><mi>I</mi><mo accent="true">̃</mo></mover><mi>r</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><mi>R</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>100</mn><mspace width="0.167em"></mspace><mfrac><mrow><mi>J</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow><mrow><munder><mi mathvariant="normal">max</mi><mi>y</mi></munder><mi>J</mi><mo stretchy="false" form="prefix">(</mo><mi>y</mi><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">J(x)=\sum_{r:\,\operatorname{round}(\tilde x_r,5)=x}\tilde I_r,\qquad
+R(x)=100\,\frac{J(x)}{\max_y J(y)} .</annotation></semantics></math></p>
+<p>内部约 0.1 的分组用于分配信号。导出的横坐标仍由各个候选质量计算，五位小数表示输出精度。工作台直接按模型强度归一化。<a href="../../src/ms_pred/dag_pred/joint_model.py">联合模型合峰</a> · <a href="../predict_iceberg.py">工作台峰表</a></p>
+<p><strong>用真实中间值走完一次推断。</strong> 咖啡因的中性质量为 194.080375560 u。选 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>M</mi><mo>+</mo><mi>H</mi><msup><mo stretchy="false" form="postfix">]</mo><mo>+</mo></msup></mrow><annotation encoding="application/x-tex">[M+H]^+</annotation></semantics></math> 后前体为 195.087652012。QTOF、20 eV 的推断保留 99 个节点。两个掩码 4092 与 1023 表示不同原子子集，基础组成都为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">C</mi><mn mathvariant="normal">6</mn></msub><msub><mi mathvariant="normal">H</mi><mn mathvariant="normal">7</mn></msub><msub><mi mathvariant="normal">N</mi><mn mathvariant="normal">3</mn></msub><mi mathvariant="normal">O</mi></mrow><annotation encoding="application/x-tex">\mathrm{C_6H_7N_3O}</annotation></semantics></math>。在质子化质量约定下，加上 1.007276452 u 得 138.066188296。两者生成路径评分分别为 0.739459 和 0.660213，在该峰位的强度贡献分别是 0.65227842 和 0.00175434。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo stretchy="false" form="prefix">(</mo><mn>138.06619</mn><mo stretchy="false" form="postfix">)</mo><mo>≃</mo><mn>0.65227842</mn><mo>+</mo><mn>0.00175434</mn><mo>=</mo><mn>0.65403276</mn><mo>,</mo><mspace width="2.0em"></mspace><mn>100</mn><mspace width="0.167em"></mspace><mfrac><mn>0.65227842</mn><mn>0.65403276</mn></mfrac><mo>≃</mo><mn>99.73</mn><mi>%</mi><mi>.</mi></mrow><annotation encoding="application/x-tex">J(138.06619)\simeq0.65227842+0.00175434=0.65403276,\qquad
+100\,\frac{0.65227842}{0.65403276}\simeq99.73\% .</annotation></semantics></math></p>
+<p>这是 284 个预测峰中最强的一项，导出相对强度为 100。MassBank 基峰在 138.0657，以实测为分母的偏差为 +3.55 ppm。峰位符合所提元素组成；图中的 99.73% 和 0.27% 由模型分配，实验谱只给出这个位置的合计信号。<a href="#trace">子图、原子编号与推断脚本</a> · <a href="#caffeine">14 个实测峰的逐项比较</a></p>
+<h2 id="model-s7">7. 如何从训练数据学习这些参数</h2>
+<h3 id="model-s8">7.1 生成器的监督与二元交叉熵</h3>
+<p>训练集提供母体结构和实测谱。预处理枚举候选碎片，以质量匹配和经验断键代价选择能解释实测峰的子图，裁剪出连接这些子图的路径。在有监督的父片段中，生成器以其记录的可移除原子为正例，其他真实原子为负例。记 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mi>v</mi></msub><mo>∈</mo><mo stretchy="false" form="prefix">{</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo stretchy="false" form="postfix">}</mo></mrow><annotation encoding="application/x-tex">y_v\in\{0,1\}</annotation></semantics></math>，有效原子总数为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>N</mi><annotation encoding="application/x-tex">N</annotation></semantics></math>，则独立伯努利似然取负对数后得到</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi mathvariant="script">ℒ</mi><mrow><mi mathvariant="normal">g</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mi>−</mi><mfrac><mn>1</mn><mi>N</mi></mfrac><munder><mo>∑</mo><mi>v</mi></munder><mo stretchy="false" form="prefix">[</mo><msub><mi>y</mi><mi>v</mi></msub><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><msub><mi>p</mi><mi>v</mi></msub><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>y</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>p</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">]</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mn>1</mn><mi>N</mi></mfrac><munder><mo>∑</mo><mi>v</mi></munder><mo stretchy="false" form="prefix">[</mo><mrow><mi mathvariant="normal">softplus</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>s</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>−</mo><msub><mi>y</mi><mi>v</mi></msub><msub><mi>s</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">]</mo><mo>,</mo><mspace width="2.0em"></mspace><mfrac><mrow><mi>∂</mi><msub><mi mathvariant="script">ℒ</mi><mrow><mi mathvariant="normal">g</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">n</mi></mrow></msub></mrow><mrow><mi>∂</mi><msub><mi>s</mi><mi>v</mi></msub></mrow></mfrac><mo>=</mo><mfrac><mrow><msub><mi>p</mi><mi>v</mi></msub><mo>−</mo><msub><mi>y</mi><mi>v</mi></msub></mrow><mi>N</mi></mfrac><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+\mathcal L_{\mathrm{gen}}
+&amp;=-\frac1N\sum_v[y_v\ln p_v+(1-y_v)\ln(1-p_v)]\\
+&amp;=\frac1N\sum_v[\operatorname{softplus}(s_v)-y_vs_v],\qquad
+\frac{\partial\mathcal L_{\mathrm{gen}}}{\partial s_v}=\frac{p_v-y_v}{N}.
+\end{aligned}</annotation></semantics></math></p>
+<p>第二行由 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>p</mi><mi>v</mi></msub><mo>=</mo><mi>σ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>s</mi><mi>v</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">p_v=\sigma(s_v)</annotation></semantics></math> 推出。若正例得到过低分数，导数为负，梯度下降提高其评分。代码在 sigmoid 后计算 BCE 并屏蔽填充原子。标签来自计算注释，实验没有直接标出原子移除的顺序。<a href="../../src/ms_pred/magma/run_magma.py">碎片注释</a> · <a href="../../src/ms_pred/dag_pred/dag_data.py">原子标签</a> · <a href="../../src/ms_pred/dag_pred/gen_model.py">生成损失</a></p>
+<h3 id="model-s9">7.2 强度模型与余弦损失</h3>
+<p>本工作台的 Score 权重元数据写明 <code>binned_targs=True</code>、<code>loss_fn='cosine'</code>。分桶训练从带注释的树读取实验峰，目标桶内留最高强度。仓库的原始谱预处理包含基峰归一化和平方根变换。训练目标的生成方式和第 6 节导出时的归一化是两个步骤。实现细节上，目标使用 NumPy 默认 <code>digitize</code>，推断使用 PyTorch <code>bucketize(right=False)</code>；精确等于某个内部边界的值会落在相邻两侧。<a href="../../src/ms_pred/common/misc_utils.py">原始谱预处理</a> · <a href="../../src/ms_pred/dag_pred/dag_data.py">分桶目标</a></p>
+<p>令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math> 为模型预测的分桶强度向量，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>y</mi><annotation encoding="application/x-tex">y</annotation></semantics></math> 为实测目标，均为非零；以下导数取范数高于数值保护阈值的情形。余弦比较归一化后方向的夹角。对内积和范数求导可得</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi><mo>=</mo><mfrac><mrow><msup><mi>x</mi><mi>⊤</mi></msup><mi>y</mi></mrow><mrow><mo stretchy="false" form="postfix">∥</mo><mi>x</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub><mo stretchy="false" form="postfix">∥</mo><mi>y</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><msub><mi mathvariant="script">ℒ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mn>1</mn><mo>−</mo><mi>c</mi><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>∇</mi><mi>x</mi></msub><msub><mi mathvariant="script">ℒ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mfrac><mrow><mi>c</mi><mi>x</mi></mrow><mrow><mo stretchy="false" form="postfix">∥</mo><mi>x</mi><msubsup><mo stretchy="false" form="postfix">∥</mo><mn>2</mn><mn>2</mn></msubsup></mrow></mfrac><mo>−</mo><mfrac><mi>y</mi><mrow><mo stretchy="false" form="postfix">∥</mo><mi>x</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub><mo stretchy="false" form="postfix">∥</mo><mi>y</mi><msub><mo stretchy="false" form="postfix">∥</mo><mn>2</mn></msub></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">c=\frac{x^\top y}{\|x\|_2\|y\|_2},\qquad
+\mathcal L_{\mathrm{spec}}=1-c,\qquad
+\nabla_x\mathcal L_{\mathrm{spec}}
+=\frac{cx}{\|x\|_2^2}-\frac{y}{\|x\|_2\|y\|_2}.</annotation></semantics></math></p>
+<p>结果满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>x</mi><mi>⊤</mi></msup><msub><mi>∇</mi><mi>x</mi></msub><msub><mi mathvariant="script">ℒ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">x^\top\nabla_x\mathcal L_{\mathrm{spec}}=0</annotation></semantics></math>。将整张预测谱乘正数不会改变损失，而把强度移到目标谱没有的峰会改变方向。通过第 5 节的链式法则，误差即可回传给输出头、集合注意力和 Score 编码器。两阶段分别训练。桌面推断冻结参数，并用生成器筛选出的离散节点作为 Score 的输入。<a href="../../src/ms_pred/dag_pred/inten_model.py">余弦目标</a> · <a href="../../src/ms_pred/dag_pred/joint_model.py">冻结与预测</a></p>
+<h3 id="model-s10">7.3 谱熵与有干扰候选的训练</h3>
+<p>论文还研究了谱熵和对比微调。以下写出仓库的分桶形式。将两个非空谱的非负强度分别除以总强度成为分布 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>q</mi><annotation encoding="application/x-tex">q</annotation></semantics></math>，令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mi>p</mi><mo>+</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">m=(p+q)/2</annotation></semantics></math>。采用自然对数，约定 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mn>0</mn><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">0\ln0=0</annotation></semantics></math>。从 KL 散度展开可得归一化的 Jensen–Shannon 散度（谱熵距离）</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi>H</mi><mo stretchy="false" form="prefix">(</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mi>−</mi><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>p</mi><mi>i</mi></msub><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><msub><mi>p</mi><mi>i</mi></msub><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><mi>D</mi><mo stretchy="false" form="prefix">(</mo><mi>p</mi><mo>,</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mrow><mrow><mi mathvariant="normal">KL</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>p</mi><mo stretchy="false" form="postfix">∥</mo><mi>m</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mrow><mi mathvariant="normal">KL</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo stretchy="false" form="postfix">∥</mo><mi>m</mi><mo stretchy="false" form="postfix">)</mo></mrow><mrow><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mn>4</mn></mrow></mfrac><mo>=</mo><mfrac><mrow><mn>2</mn><mi>H</mi><mo stretchy="false" form="prefix">(</mo><mi>m</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><mi>H</mi><mo stretchy="false" form="prefix">(</mo><mi>p</mi><mo stretchy="false" form="postfix">)</mo><mo>−</mo><mi>H</mi><mo stretchy="false" form="prefix">(</mo><mi>q</mi><mo stretchy="false" form="postfix">)</mo></mrow><mrow><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mn>4</mn></mrow></mfrac><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+H(p)&amp;=-\sum_i p_i\ln p_i,\\
+D(p,q)&amp;=\frac{\operatorname{KL}(p\|m)+\operatorname{KL}(q\|m)}{\ln4}
+=\frac{2H(m)-H(p)-H(q)}{\ln4}.
+\end{aligned}</annotation></semantics></math></p>
+<p>同谱时 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">D=0</annotation></semantics></math>；两者非零强度的支持集完全不重叠时 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">D=1</annotation></semantics></math>。在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>p</mi><mi>i</mi></msub><mo>,</mo><msub><mi>q</mi><mi>i</mi></msub><mo>&gt;</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">p_i,q_i&gt;0</annotation></semantics></math> 时，未施加总和约束的偏导数为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>∂</mi><mi>D</mi><mi>/</mi><mi>∂</mi><msub><mi>p</mi><mi>i</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>p</mi><mi>i</mi></msub><mi>/</mi><msub><mi>m</mi><mi>i</mi></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mn>4</mn></mrow><annotation encoding="application/x-tex">\partial D/\partial p_i=\ln(p_i/m_i)/\ln4</annotation></semantics></math>。从原始强度到归一化概率还有一次链式求导。代码还提供加权熵选项，先以单谱熵确定幂指数，再对强度作幂变换和总和归一化。<a href="../../src/ms_pred/dag_pred/inten_model.py">分桶熵实现</a></p>
+<p>在包含干扰结构的批次中，候选 1 为真结构。给每个候选预测谱，计算它对同一张目标谱的熵距离 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mi>i</mi></msub><annotation encoding="application/x-tex">d_i</annotation></semantics></math>。取升序距离 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>d</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>j</mi><mo stretchy="false" form="postfix">)</mo></mrow></msub><annotation encoding="application/x-tex">d_{(j)}</annotation></semantics></math>，它们在排序后停止梯度传播。定义候选 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> 对第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 个名次的相容性，以温度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>τ</mi><annotation encoding="application/x-tex">\tau</annotation></semantics></math> 平滑，并在有效候选上做 Sinkhorn 归一化，让行与列的和逼近 1。令 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>P</mi><mn>11</mn></msub><annotation encoding="application/x-tex">P_{11}</annotation></semantics></math> 为真结构占据首位的软分配量。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>K</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub><mo>=</mo><mrow><mi mathvariant="normal">exp</mi><mo>&#8289;</mo></mrow><mspace width="-0.167em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><mi>−</mi><mfrac><mrow><mo stretchy="false" form="prefix">|</mo><msub><mi>d</mi><mi>i</mi></msub><mo>−</mo><msub><mi>d</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>j</mi><mo stretchy="false" form="postfix">)</mo></mrow></msub><mo stretchy="false" form="prefix">|</mo></mrow><mi>τ</mi></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mo>,</mo><mspace width="2.0em"></mspace><mi>P</mi><mo>=</mo><mrow><mi mathvariant="normal">Sinkhorn</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mi>K</mi><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mi mathvariant="script">ℒ</mi><mo>=</mo><msub><mi mathvariant="script">ℒ</mi><mrow><mi mathvariant="normal">s</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi><mo mathvariant="normal">,</mo><mi mathvariant="normal">t</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">u</mi><mi mathvariant="normal">e</mi></mrow></msub><mo>+</mo><mi>λ</mi><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">{</mo><mn>0</mn><mo>,</mo><mi>−</mi><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>P</mi><mn>11</mn></msub><mo>+</mo><mn>0.5</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">}</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">K_{ij}=\exp\!\left(-\frac{|d_i-d_{(j)}|}{\tau}\right),\qquad
+P=\operatorname{Sinkhorn}(K),\qquad
+\mathcal L=\mathcal L_{\mathrm{spec,true}}+
+\lambda\max\{0,-\ln(P_{11}+0.5)\}.</annotation></semantics></math></p>
+<p>这里的 Sinkhorn 写成对指数核交替归一化，代码等价地把负绝对差和温度传入库函数。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mn>11</mn></msub><mo>≥</mo><mn>0.5</mn></mrow><annotation encoding="application/x-tex">P_{11}\ge0.5</annotation></semantics></math> 时附加项为零。公开 Score 权重记录 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>τ</mi><mo>=</mo><mn>0.05</mn></mrow><annotation encoding="application/x-tex">\tau=0.05</annotation></semantics></math>、<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\lambda=1</annotation></semantics></math>。这些值与基本余弦损失可从检查点核对；完整训练批次、是否对这一份权重执行过每种可选微调，不能只靠配置重建。论文成绩需与论文对应的数据、训练流程和候选集合一起理解。<a href="../../src/ms_pred/dag_pred/inten_model.py">有干扰结构的损失</a> · <a href="https://www.nature.com/articles/s41592-026-03376-4">论文中的训练与检索</a></p>
+<h3 id="model-s11">7.4 参数怎样更新</h3>
+<p>代码使用 Adam。记参数为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>θ</mi><annotation encoding="application/x-tex">\theta</annotation></semantics></math>，梯度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>g</mi><mi>t</mi></msub><annotation encoding="application/x-tex">g_t</annotation></semantics></math>（实现启用权重衰减时包含相应项）。一阶矩估计梯度方向，二阶矩调节不同参数的步长。初始化为零时，偏差修正抵消初期矩估计偏小的问题。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>m</mi><mi>t</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msub><mi>β</mi><mn>1</mn></msub><msub><mi>m</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>β</mi><mn>1</mn></msub><mo stretchy="false" form="postfix">)</mo><msub><mi>g</mi><mi>t</mi></msub><mo>,</mo></mtd><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>v</mi><mi>t</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msub><mi>β</mi><mn>2</mn></msub><msub><mi>v</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>β</mi><mn>2</mn></msub><mo stretchy="false" form="postfix">)</mo><msubsup><mi>g</mi><mi>t</mi><mrow><mi>⊙</mi><mn>2</mn></mrow></msubsup><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mover><mi>m</mi><mo accent="true">̂</mo></mover><mi>t</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msub><mi>m</mi><mi>t</mi></msub><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msubsup><mi>β</mi><mn>1</mn><mi>t</mi></msubsup><mo stretchy="false" form="postfix">)</mo><mo>,</mo></mtd><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mover><mi>v</mi><mo accent="true">̂</mo></mover><mi>t</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msub><mi>v</mi><mi>t</mi></msub><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msubsup><mi>β</mi><mn>2</mn><mi>t</mi></msubsup><mo stretchy="false" form="postfix">)</mo><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>θ</mi><mi>t</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><msub><mi>θ</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>−</mo><msub><mi>η</mi><mi>t</mi></msub><mspace width="0.167em"></mspace><msub><mover><mi>m</mi><mo accent="true">̂</mo></mover><mi>t</mi></msub><mi>/</mi><mo stretchy="false" form="prefix">(</mo><msqrt><msub><mover><mi>v</mi><mo accent="true">̂</mo></mover><mi>t</mi></msub></msqrt><mo>+</mo><mi>ϵ</mi><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+m_t&amp;=\beta_1m_{t-1}+(1-\beta_1)g_t,&amp;
+v_t&amp;=\beta_2v_{t-1}+(1-\beta_2)g_t^{\odot2},\\
+\hat m_t&amp;=m_t/(1-\beta_1^t),&amp;
+\hat v_t&amp;=v_t/(1-\beta_2^t),\\
+\theta_t&amp;=\theta_{t-1}-\eta_t\,\hat m_t/(\sqrt{\hat v_t}+\epsilon).
+\end{aligned}</annotation></semantics></math></p>
+<p>两份权重记录的初始学习率基准 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>η</mi><mn>0</mn></msub><annotation encoding="application/x-tex">\eta_0</annotation></semantics></math> 分别为 0.000996 与 0.000736，权重衰减分别为 0 与 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mn>10</mn><mrow><mi>−</mi><mn>7</mn></mrow></msup><annotation encoding="application/x-tex">10^{-7}</annotation></semantics></math>。仓库的调度器以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 为优化步数，在前 1000 步取因子 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><msup><mi>e</mi><mrow><mi>−</mi><mi>t</mi><mi>/</mi><mn>1000</mn></mrow></msup></mrow><annotation encoding="application/x-tex">1-e^{-t/1000}</annotation></semantics></math>，此后取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msup><mi>γ</mi><mrow><mo stretchy="false" form="prefix">⌊</mo><mo stretchy="false" form="prefix">(</mo><mi>t</mi><mo>−</mo><mn>1000</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>5000</mn><mo stretchy="false" form="postfix">⌋</mo></mrow></msup><annotation encoding="application/x-tex">\gamma^{\lfloor(t-1000)/5000\rfloor}</annotation></semantics></math>，再乘基准学习率。Generate、Score 的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>γ</mi><annotation encoding="application/x-tex">\gamma</annotation></semantics></math> 分别为 0.7214、0.825。工作台加载训练好的数值执行前向计算。<a href="../../src/ms_pred/dag_pred/gen_model.py">生成优化器</a> · <a href="../../src/ms_pred/dag_pred/inten_model.py">强度优化器</a> · <a href="../../src/ms_pred/nn_utils/nn_utils.py">学习率调度</a></p>
+<h2 id="model-s12">8. 怎样从谱图得到候选结构排名</h2>
+<p>工作台给定一个结构，输出一张预测谱。另行运行上游检索时，需要一张或多张实测谱、对应碰撞能量和候选结构集。上游代码对每个候选逐一预测，按能量对齐，实验谱分桶取最大值，候选预测在同桶相加。默认距离为谱熵距离，默认还裁去前体附近及更高质量的桶（从约前体 <em>m/z</em> 减 1 开始）。在非空实测谱中，记 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>n</mi><mi>e</mi></msub><annotation encoding="application/x-tex">n_e</annotation></semantics></math> 为裁剪后能量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>e</mi><annotation encoding="application/x-tex">e</annotation></semantics></math> 的非零桶数，上游以此加权。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mtable><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>w</mi><mi>e</mi></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mn mathvariant="bold">𝟏</mn><mo stretchy="false" form="prefix">[</mo><msub><mi>n</mi><mi>e</mi></msub><mo>≥</mo><mn>1</mn><mo stretchy="false" form="postfix">]</mo><mo>+</mo><mn>3</mn><mn mathvariant="bold">𝟏</mn><mo stretchy="false" form="prefix">[</mo><msub><mi>n</mi><mi>e</mi></msub><mo>≥</mo><mn>5</mn><mo stretchy="false" form="postfix">]</mo><mo>,</mo></mtd></mtr><mtr><mtd columnalign="right" style="text-align: right; padding-right: 0"><msub><mi>D</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi></mrow></msub></mtd><mtd columnalign="left" style="text-align: left; padding-left: 0"><mo>=</mo><mfrac><mrow><munder><mo>∑</mo><mi>e</mi></munder><msub><mi>w</mi><mi>e</mi></msub><mspace width="0.167em"></mspace><mi>D</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>p</mi><mi>e</mi></msub><mo>,</mo><msub><mi>q</mi><mi>e</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><mrow><munder><mo>∑</mo><mi>e</mi></munder><msub><mi>w</mi><mi>e</mi></msub></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><munder><mo>∑</mo><mi>e</mi></munder><msub><mi>w</mi><mi>e</mi></msub><mo>&gt;</mo><mn>0</mn><mi>.</mi></mtd></mtr></mtable><annotation encoding="application/x-tex">\begin{aligned}
+w_e&amp;=\mathbf{1}[n_e\ge1]+3\mathbf{1}[n_e\ge5],\\
+D_{\mathrm{candidate}}&amp;=\frac{\sum_e w_e\,D(p_e,q_e)}{\sum_e w_e},\qquad \sum_e w_e&gt;0 .
+\end{aligned}</annotation></semantics></math></p>
+<p>在这个规则下，含至少 5 个观测桶的碰撞能量权重为 4，含 1–4 个为 1。依 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi></mrow></msub><annotation encoding="application/x-tex">D_{\mathrm{candidate}}</annotation></semantics></math> 从小到大排序；若真实结构没有进入候选集，就无法在排名中找到它。给定一组带真值的查询，top-<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math> 指正确结构名次不超过 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>k</mi><annotation encoding="application/x-tex">k</annotation></semantics></math> 的比例。它与谱峰强度百分比、单个未知物的身份置信度有不同定义。咖啡因逐峰示例另外演示了按质量容差配对的线性余弦，便于检查每条实测峰。<a href="../../src/ms_pred/dag_pred/iceberg_elucidation.py">检索入口</a> · <a href="../../src/ms_pred/retrieval/retrieval_benchmark.py">多能量谱距</a> · <a href="#caffeine">逐峰对照</a></p>
+<h2 id="model-s13">9. 核对模型配置与数值</h2>
+<p>在已安装的工作台根目录执行以下 PowerShell 命令即可核对网络层数、隐藏维度、损失配置以及实际投影矩阵的形状。两份权重的 SHA-256 由安装器核验。重现本文的咖啡因主峰可运行 <code>desktop/theory/trace_base_peak.py</code>；只复算实测峰匹配则可用标准库脚本 <code>desktop/theory/reproduce_caffeine.py</code>。<a href="../install.ps1">权重摘要与安装器</a> · <a href="#trace">模型中间量</a> · <a href="#caffeine">实验数据与脚本</a></p>
+<pre class="powershell"><code>@&#39;
+from pathlib import Path
+import torch
+
+keys = (&quot;hidden_size&quot;, &quot;layers&quot;, &quot;gnn_layers&quot;, &quot;frag_set_layers&quot;, &quot;pe_embed_k&quot;,
+        &quot;loss_fn&quot;, &quot;binned_targs&quot;, &quot;include_unshifted_mz&quot;, &quot;sk_tau&quot;, &quot;contr_weight&quot;)
+for path in sorted(Path(&quot;models/iceberg-2.0&quot;).glob(&quot;*.ckpt&quot;)):
+    checkpoint = torch.load(path, map_location=&quot;cpu&quot;, weights_only=True)
+    params = checkpoint[&quot;hyper_parameters&quot;]
+    print(path.name, {key: params[key] for key in keys if key in params})
+    for key in (&quot;gnn.input_project.weight&quot;, &quot;output_map.input_layer.weight&quot;,
+                &quot;intermediate_out.input_layer.weight&quot;, &quot;output_map.weight&quot;):
+        if key in checkpoint[&quot;state_dict&quot;]:
+            print(key, tuple(checkpoint[&quot;state_dict&quot;][key].shape))
+&#39;@ | .\.venv\Scripts\python.exe -</code></pre>
+</article><article aria-labelledby="physics">
+<h1 id="physics">从中性分子到串联质谱</h1>
+<p>咖啡因的中性单同位素质量约为 194.08038 Da。为什么工作台把前体写成 <em>m/z</em> 195.08765，而实测谱最高的峰却在 138.0657？这三个数依次描述中性分子、带电前体和碰撞后检测到的最强产物离子。下面沿实验的顺序推导。<a href="../examples/caffeine/massbank-BML00705.txt">咖啡因实验原始记录</a></p>
+<h2 id="physics-s1">1. 电喷雾给了哪个分子电荷？</h2>
+<p>电喷雾电离（ESI）在带电喷针和对电极之间形成电场，溶液形成带电液滴，溶剂蒸发后得到气相离子。面板输入连通、电中性的分子结构，再选择正离子模式下的质子化分子 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>M</mi><mo>+</mo><mi>H</mi><msup><mo stretchy="false" form="postfix">]</mo><mo>+</mo></msup></mrow><annotation encoding="application/x-tex">[M+H]^+</annotation></semantics></math>，或负离子模式下的去质子化分子 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>M</mi><mo>−</mo><mi>H</mi><msup><mo stretchy="false" form="postfix">]</mo><mo>−</mo></msup></mrow><annotation encoding="application/x-tex">[M-H]^-</annotation></semantics></math>。两者的电荷数绝对值都是 1。分子能从哪些位置接受或失去质子，与其官能团、溶剂和酸碱条件有关。选择一个离子形式，就给定了本次预测所研究的前体。<a href="https://publications.iupac.org/pac/pdf/2013/pdf/8507x1515.pdf">IUPAC 质谱术语，第 158 条</a> · <a href="../predict_iceberg.py">工作台的输入与质量计算</a></p>
+<h2 id="physics-s2">2. 怎样从元素个数算出前体的 m/z？</h2>
+<p>对没有显式同位素标记的咖啡因，取最丰同位素 ¹²C、¹H、¹⁴N、¹⁶O，并按各自原子数求和。设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>n</mi><mi>a</mi></msub><annotation encoding="application/x-tex">n_a</annotation></semantics></math> 是元素 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math> 的原子数，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>m</mi><mi>a</mi></msub><annotation encoding="application/x-tex">m_a</annotation></semantics></math> 是该同位素的中性原子质量，则 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>M</mi><mn>0</mn></msub><mo>=</mo><msub><mo>∑</mo><mi>a</mi></msub><msub><mi>n</mi><mi>a</mi></msub><msub><mi>m</mi><mi>a</mi></msub></mrow><annotation encoding="application/x-tex">M_0=\sum_a n_a m_a</annotation></semantics></math>。工作台通过 RDKit 的 ExactMolWt 计算中性质量。下表列出本版本用于复算的质量值。<a href="https://www.rdkit.org/docs/source/rdkit.Chem.Descriptors.html">RDKit 的分子描述符</a> · <a href="https://physics.nist.gov/cgi-bin/Compositions/stand_alone.pl?ascii=ascii&amp;isotype=all">NIST 同位素质量表</a></p>
+<table>
+<colgroup>
+<col style="width: 15%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+</colgroup>
+<thead>
+<tr>
+<th>同位素</th>
+<th style="text-align: right;">¹²C</th>
+<th style="text-align: right;">¹H</th>
+<th style="text-align: right;">¹⁴N</th>
+<th style="text-align: right;">¹⁶O</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>中性原子质量 / Da</td>
+<td style="text-align: right;">12.000000000</td>
+<td style="text-align: right;">1.007825032</td>
+<td style="text-align: right;">14.003074000</td>
+<td style="text-align: right;">15.994914620</td>
+</tr>
+</tbody>
+</table>
+<p>面板用中性氢原子质量减去电子质量作为质子的质量增量，忽略电子束缚能带来的极小质量差。用代码中的常数计算可得</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>δ</mi><mi>H</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1.007825032</mn><mo>−</mo><mn>0.00054858</mn><mo stretchy="false" form="postfix">)</mo><mspace width="0.167em"></mspace><mrow><mi mathvariant="normal">D</mi><mi mathvariant="normal">a</mi></mrow><mo>=</mo><mn>1.007276452</mn><mspace width="0.167em"></mspace><mrow><mi mathvariant="normal">D</mi><mi mathvariant="normal">a</mi></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">\delta_H=(1.007825032-0.00054858)\,\mathrm{Da}=1.007276452\,\mathrm{Da}.</annotation></semantics></math></p>
+<p>质谱横坐标以离子质量（以 Da 计）的数值除以电荷数绝对值。本面板两种离子的分母都是 1。<a href="../../src/ms_pred/common/chem_utils.py">质量常数与离子形式映射</a></p>
+<table>
+<colgroup>
+<col style="width: 33%" />
+<col style="width: 33%" />
+<col style="width: 33%" />
+</colgroup>
+<thead>
+<tr>
+<th>分子和离子</th>
+<th>中性单同位素质量 / Da</th>
+<th>前体 m/z 的计算</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>咖啡因 C₈H₁₀N₄O₂，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>M</mi><mo>+</mo><mi>H</mi><msup><mo stretchy="false" form="postfix">]</mo><mo>+</mo></msup></mrow><annotation encoding="application/x-tex">[M+H]^+</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8</mn><mo stretchy="false" form="prefix">(</mo><mn>12</mn><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>10</mn><mo stretchy="false" form="prefix">(</mo><mn>1.007825032</mn><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>4</mn><mo stretchy="false" form="prefix">(</mo><mn>14.003074</mn><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>2</mn><mo stretchy="false" form="prefix">(</mo><mn>15.99491462</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>194.080375560</mn></mrow><annotation encoding="application/x-tex">8(12)+10(1.007825032)+4(14.003074)+2(15.99491462)=194.080375560</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>194.080375560</mn><mo>+</mo><mn>1.007276452</mn><mo>=</mo><mn>195.087652012</mn></mrow><annotation encoding="application/x-tex">194.080375560+1.007276452=195.087652012</annotation></semantics></math></td>
+</tr>
+<tr>
+<td>阿司匹林 C₉H₈O₄，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>M</mi><mo>−</mo><mi>H</mi><msup><mo stretchy="false" form="postfix">]</mo><mo>−</mo></msup></mrow><annotation encoding="application/x-tex">[M-H]^-</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>9</mn><mo stretchy="false" form="prefix">(</mo><mn>12</mn><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>8</mn><mo stretchy="false" form="prefix">(</mo><mn>1.007825032</mn><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>4</mn><mo stretchy="false" form="prefix">(</mo><mn>15.99491462</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>180.042258736</mn></mrow><annotation encoding="application/x-tex">9(12)+8(1.007825032)+4(15.99491462)=180.042258736</annotation></semantics></math></td>
+<td><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>180.042258736</mn><mo>−</mo><mn>1.007276452</mn><mo>=</mo><mn>179.034982284</mn></mrow><annotation encoding="application/x-tex">180.042258736-1.007276452=179.034982284</annotation></semantics></math></td>
+</tr>
+</tbody>
+</table>
+<p>天然样品含有多种同位素。将一个 ¹²C 换为 ¹³C 会让峰位移动约 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.003355</mn><mi>/</mi><mo stretchy="false" form="prefix">|</mo><mi>z</mi><mo stretchy="false" form="postfix">|</mo></mrow><annotation encoding="application/x-tex">1.003355/\lvert z\rvert</annotation></semantics></math>。丰度加权的平均质量适合描述大量天然分子的平均值，单个同位素组成对应特定的精确质量。工作台用后者计算这些示例的前体，常规输出不展开天然同位素包络。<a href="https://physics.nist.gov/PhysRefData/Compositions/notes.html">NIST 同位素表的列定义</a> · <a href="../predict_iceberg.py">工作台输出</a></p>
+<h2 id="physics-s3">3. 20 eV 怎样传到分子内部？</h2>
+<p>在咖啡因的 QTOF 实验中，四极杆选择前体离子，离子进入充有氮气的碰撞池。碰撞诱导解离（CID）把一部分相对平动能转为离子的内能。设质量为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>m</mi><mi>i</mi></msub><annotation encoding="application/x-tex">m_i</annotation></semantics></math> 的离子以速度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>v</mi><annotation encoding="application/x-tex">v</annotation></semantics></math> 撞上近似静止、质量为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>m</mi><mi>g</mi></msub><annotation encoding="application/x-tex">m_g</annotation></semantics></math> 的气体分子。在一次非相对论碰撞中，由约化质量 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>μ</mi><mo>=</mo><msub><mi>m</mi><mi>i</mi></msub><msub><mi>m</mi><mi>g</mi></msub><mi>/</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>m</mi><mi>i</mi></msub><mo>+</mo><msub><mi>m</mi><mi>g</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\mu=m_i m_g/(m_i+m_g)</annotation></semantics></math> 可得</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">b</mi></mrow></msub><mo>=</mo><mstyle displaystyle="false"><mfrac><mn>1</mn><mn>2</mn></mfrac></mstyle><msub><mi>m</mi><mi>i</mi></msub><msup><mi>v</mi><mn>2</mn></msup><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>E</mi><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">m</mi></mrow></msub><mo>=</mo><mstyle displaystyle="false"><mfrac><mn>1</mn><mn>2</mn></mfrac></mstyle><mi>μ</mi><msup><mi>v</mi><mn>2</mn></msup><mo>=</mo><msub><mi>E</mi><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">b</mi></mrow></msub><mfrac><msub><mi>m</mi><mi>g</mi></msub><mrow><msub><mi>m</mi><mi>i</mi></msub><mo>+</mo><msub><mi>m</mi><mi>g</mi></msub></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">E_{\mathrm{lab}}=\tfrac12 m_i v^2,\qquad
+E_{\mathrm{cm}}=\tfrac12\mu v^2
+=E_{\mathrm{lab}}\frac{m_g}{m_i+m_g}.</annotation></semantics></math></p>
+<p>若用实验记录的 20 eV 作为实验室系离子动能，取咖啡因前体约 195 Da、氮分子约 28 Da，则质心系相对平动能约为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mo>×</mo><mn>28</mn><mi>/</mi><mo stretchy="false" form="prefix">(</mo><mn>195</mn><mo>+</mo><mn>28</mn><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>2.51</mn></mrow><annotation encoding="application/x-tex">20\times28/(195+28)=2.51</annotation></semantics></math> eV。这是<strong>单次碰撞可供转化的能量上限</strong>。实际内能还取决于每次碰撞的能量分配、离子的初始内能和后续碰撞。面板接受 eV。如果仪器方法只给出归一化碰撞能量（NCE，%），换算需要该仪器的标定关系、前体质量和电荷。<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC7249026/">碰撞能量的实验室系与质心系</a> · <a href="../examples/caffeine/massbank-BML00705.txt">咖啡因实验条件</a> · <a href="https://docs.thermofisher.com/r/Orbitrap-Exploris-120-Software-Manual/2075570571v2en-US">Thermo Fisher 关于 NCE 的仪器说明</a></p>
+<h3 id="physics-s4">为什么有的产物峰更高？</h3>
+<p>设同一群前体处于固定内能 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>E</mi><annotation encoding="application/x-tex">E</annotation></semantics></math>，可以沿多条不可逆一级反应通道解离，各通道速率常数为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>k</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>E</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">k_j(E)</annotation></semantics></math>。在无二次碎裂、无继续加热的简化条件下，总速率 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>K</mi><mo>=</mo><msub><mo>∑</mo><mi>j</mi></msub><msub><mi>k</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">K=\sum_j k_j</annotation></semantics></math>。前体数目的变化满足 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">d</mi><mi>N</mi><mi>/</mi><mi mathvariant="normal">d</mi><mi>t</mi><mo>=</mo><mi>−</mi><mi>K</mi><mi>N</mi></mrow><annotation encoding="application/x-tex">\mathrm dN/\mathrm dt=-KN</annotation></semantics></math>，通道 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 在时间 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 内的产物比例为</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><msub><mi>N</mi><mi>j</mi></msub><mo stretchy="false" form="prefix">(</mo><mi>t</mi><mo stretchy="false" form="postfix">)</mo></mrow><mrow><mi>N</mi><mo stretchy="false" form="prefix">(</mo><mn>0</mn><mo stretchy="false" form="postfix">)</mo></mrow></mfrac><mo>=</mo><mfrac><msub><mi>k</mi><mi>j</mi></msub><mi>K</mi></mfrac><mo minsize="120%" maxsize="120%" stretchy="true" form="prefix">(</mo><mn>1</mn><mo>−</mo><msup><mi>e</mi><mrow><mi>−</mi><mi>K</mi><mi>t</mi></mrow></msup><mo minsize="120%" maxsize="120%" stretchy="true" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><mi>K</mi><mo>&gt;</mo><mn>0</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">\frac{N_j(t)}{N(0)}=\frac{k_j}{K}\bigl(1-e^{-Kt}\bigr), \qquad K&gt;0.</annotation></semantics></math></p>
+<p>这个简化式说明，产物强弱同时受到竞争通道和观测时间影响。实际碰撞池中的离子具有内能分布，产物还能继续碎裂。电荷所在位置、氢迁移和重排会改变哪些产物可达。只有带电产物产生质谱信号，仪器的传输和检测效率还会改变观测强度。ICEBERG 从数据学习谱峰强度，上式用于解释实验物理，模型输出不提供各条通道的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>k</mi><mi>j</mi></msub><annotation encoding="application/x-tex">k_j</annotation></semantics></math>。<a href="https://www.sciencedirect.com/science/article/pii/S1044030509004334">小分子 CID 的实验与动力学</a> · <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6099382/">小分子 ESI-MS/MS 结构解析教程</a></p>
+<h2 id="physics-s5">4. 仪器怎样把离子变成横坐标？</h2>
+<p><strong>QTOF 通过飞行时间测量。</strong> 四极杆筛选前体，碰撞池产生碎片，飞行时间分析器分开产物离子。在理想直线飞行模型中，设离子质量为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>m</mi><annotation encoding="application/x-tex">m</annotation></semantics></math>、电荷量绝对值为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mo>=</mo><mo stretchy="false" form="prefix">|</mo><mi>z</mi><mo stretchy="false" form="postfix">|</mo><mi>e</mi></mrow><annotation encoding="application/x-tex">q=\lvert z\rvert e</annotation></semantics></math>、加速电势差的绝对值为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>U</mi><annotation encoding="application/x-tex">U</annotation></semantics></math>、漂移长度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>L</mi><annotation encoding="application/x-tex">L</annotation></semantics></math>。忽略初始动能，由 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>q</mi><mi>U</mi><mo>=</mo><mi>m</mi><msup><mi>v</mi><mn>2</mn></msup><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">qU=mv^2/2</annotation></semantics></math> 和 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mi>L</mi><mi>/</mi><mi>v</mi></mrow><annotation encoding="application/x-tex">t=L/v</annotation></semantics></math> 得</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mi>L</mi><msqrt><mfrac><mi>m</mi><mrow><mn>2</mn><mi>q</mi><mi>U</mi></mrow></mfrac></msqrt><mi>.</mi></mrow><annotation encoding="application/x-tex">t=L\sqrt{\frac{m}{2qU}}.</annotation></semantics></math></p>
+<p>相同加速条件下，飞行时间随 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msqrt><mrow><mi>m</mi><mi>/</mi><mi>q</mi></mrow></msqrt><annotation encoding="application/x-tex">\sqrt{m/q}</annotation></semantics></math> 增加。实际仪器用已知离子校准到达时间与 <em>m/z</em> 的对应关系，并通过离子光学设计补偿初始能量分散。<a href="https://www.agilent.com/en/product/liquid-chromatography-mass-spectrometry-lc-ms/lcms-fundamentals/lcms-instrument-types">Agilent 对 QTOF 结构和测量方式的说明</a></p>
+<p><strong>Orbitrap 通过轴向振荡频率测量。</strong> 离子绕中心电极运动，同时沿轴向近似做简谐振动。用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math> 表示轴向位移，用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>κ</mi><annotation encoding="application/x-tex">\kappa</annotation></semantics></math> 表示有效电势曲率的绝对值，可写成 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mover><mi>x</mi><mo accent="true">̈</mo></mover><mo>=</mo><mi>−</mi><mi>q</mi><mi>κ</mi><mi>x</mi></mrow><annotation encoding="application/x-tex">m\ddot x=-q\kappa x</annotation></semantics></math>。由此得到</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo>=</mo><mfrac><mn>1</mn><mrow><mn>2</mn><mi>π</mi></mrow></mfrac><msqrt><mfrac><mrow><mi>q</mi><mi>κ</mi></mrow><mi>m</mi></mfrac></msqrt><mi>.</mi></mrow><annotation encoding="application/x-tex">f=\frac{1}{2\pi}\sqrt{\frac{q\kappa}{m}}.</annotation></semantics></math></p>
+<p>振荡离子在电极上感应出镜像电流。仪器对这个随时间变化的信号做傅里叶变换，从频率得到各离子的 <em>m/z</em>。桌面模型接收 QTOF 或 Orbitrap 这个仪器类别，直接输出谱峰坐标与强度。原始到达时间和镜像电流由真实仪器采集。<a href="https://doi.org/10.1021/ac991131p">Makarov 的 Orbitrap 原始论文</a> · <a href="../../src/ms_pred/dag_pred/joint_model.py">工作台联合模型</a></p>
+<h2 id="physics-s6">5. 一张质谱能支持什么结论？</h2>
+<p>咖啡因记录把前体标为 <em>m/z</em> 195.0877，最强产物峰为 <em>m/z</em> 138.0657。在前体与产物都带一个正电荷的条件下，两者相减得到约 57.0220 Da 的中性损失，约束了可能丢失的元素组合。要由这个差值确定具体断键、原子连接和氢迁移顺序，还需要独立证据，例如同位素标记或分离特定产物做后续碎裂。比较两张谱时，也要核对极性、碰撞能量和扫描范围。本次实测记录只覆盖 <em>m/z</em> 100–1000，低于 100 的预测峰不能用这份记录检验。<a href="../examples/caffeine/massbank-BML00705.txt">实验峰表与扫描范围</a> · <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC6099382/">结构解析与证据等级</a></p>
+</article><article aria-labelledby="trace">
+<h1 id="trace">追溯咖啡因基峰的两个来源</h1>
+<p><strong>m/z 138.06619 对应了模型中的哪部分原子？</strong> 用工作台公开的两个 MassSpecGym 检查点运行咖啡因，在正离子 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>M</mi><mo>+</mo><mi>H</mi><msup><mo stretchy="false" form="postfix">]</mo><mo>+</mo></msup></mrow><annotation encoding="application/x-tex">[M+H]^+</annotation></semantics></math>、QTOF、20 eV 的条件下，生成器保留了 <strong>99 个碎片图节点</strong>，最终峰表有 <strong>284 个不同的正强度峰位</strong>。在最强的那个峰位，联合模型返回了两组原子。下图在同一个咖啡因结构上标出了它们。<a href="../../src/ms_pred/dag_pred/joint_model.py">联合模型输出</a> · <a href="trace_base_peak.py">复现脚本</a></p>
+<p><img src="caffeine-base-peak.svg" alt="咖啡因的两个原子子图，左图保留编号 2 至 11 的原子，右图保留编号 0 至 9 的原子" /></p>
+<p>青绿色表示模型保留的原子与其间的键。小号数字是标准化 SMILES 中从 0 开始的原子索引，两幅图使用同一顺序。图例中的 <code>mask</code> 是程序记录原子集合的整数，第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 位等于 1 就表示保留原子 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math>。图上沿用母体的键和原子标记，以便读者认出位置；离子上的质子位置、电子重排和最终键级需要进一步的化学证据。</p>
+<h2 id="trace-s1">1. 两个子图为什么落在同一个峰位？</h2>
+<p>左图的掩码 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4092</mn><mo>=</mo><msubsup><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>2</mn></mrow><mn>11</mn></msubsup><msup><mn>2</mn><mi>j</mi></msup></mrow><annotation encoding="application/x-tex">4092=\sum_{j=2}^{11}2^j</annotation></semantics></math>，右图的掩码 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1023</mn><mo>=</mo><msubsup><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>0</mn></mrow><mn>9</mn></msubsup><msup><mn>2</mn><mi>j</mi></msup></mrow><annotation encoding="application/x-tex">1023=\sum_{j=0}^{9}2^j</annotation></semantics></math>。两组原子的连接位置不同，按模型继承的氢数计数，基础组成都为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">C</mi><mn mathvariant="normal">6</mn></msub><msub><mi mathvariant="normal">H</mi><mn mathvariant="normal">7</mn></msub><msub><mi mathvariant="normal">N</mi><mn mathvariant="normal">3</mn></msub><mi mathvariant="normal">O</mi></mrow><annotation encoding="application/x-tex">\mathrm{C_6H_7N_3O}</annotation></semantics></math>，对应质量 137.058911844 u。在质子化通道下，两者都与下面的单电荷峰位相容。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>137.058911844</mn><mo>+</mo><mn>1.007276452</mn><mo>=</mo><mn>138.066188296</mn><mspace width="1.0em"></mspace><mo>→</mo><mspace width="1.0em"></mspace><mi>m</mi><mi>/</mi><mi>z</mi><mspace width="0.222em"></mspace><mn>138.06619</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">137.058911844+1.007276452=138.066188296
+\quad\longrightarrow\quad m/z\ 138.06619 .</annotation></semantics></math></p>
+<p>质量一致可以由元素计数直接解释。两个子图的权重来自同一次神经网络推断。工作台逐项合并保留到小数点后五位的峰位，因此同一个导出峰可以接收多项贡献。<a href="../../src/ms_pred/dag_pred/dag_data.py">质量通道的构造</a> · <a href="../predict_iceberg.py">工作台合峰逻辑</a></p>
+<h2 id="trace-s2">2. 模型给了每个子图多少强度？</h2>
+<table>
+<colgroup>
+<col style="width: 15%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+<col style="width: 21%" />
+</colgroup>
+<thead>
+<tr>
+<th>基峰来源</th>
+<th style="text-align: right;">生成深度</th>
+<th style="text-align: right;">生成路径分数 <code>prob_gen</code></th>
+<th style="text-align: right;">此峰的模型强度贡献，归一化前</th>
+<th style="text-align: right;">占此峰总强度</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>子图 4092</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.739459</td>
+<td style="text-align: right;">0.65227842</td>
+<td style="text-align: right;">99.73%</td>
+</tr>
+<tr>
+<td>子图 1023</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.660213</td>
+<td style="text-align: right;">0.00175434</td>
+<td style="text-align: right;">0.27%</td>
+</tr>
+</tbody>
+</table>
+<p>生成器用路径分数筛选子图，后续强度模型根据各个候选预测信号。以第二行举例，生成分数为 0.660213 的子图在这个峰位只贡献了 0.27%。两个强度相加约为 <strong>0.65403276</strong>，基峰归一化后在导出表中显示为 <strong>100</strong>。相同条件下，MassBank 的实测基峰为 <strong>138.0657</strong>。实测位置支持这里的质量归属，但一次常规 MS/MS 测量无法把同质量信号拆分成这两个模型份额。<a href="#model">模型数学</a> · <a href="../examples/caffeine/predicted-peaks.csv">原始预测峰表</a> · <a href="#caffeine">逐个比对实测峰</a></p>
+<h2 id="trace-s3">3. 复现这次推断</h2>
+<p>在包含本页的工作台分支中完成安装后，从仓库根目录运行以下命令。脚本用同一标准化结构和同一组参数执行联合预测，再重跑生成器取回对应的节点记录。它会输出节点数、基峰、原子索引、生成分数、各项强度和占比。要同时生成上图，可在命令末尾加 <code>--figure caffeine-base-peak.svg</code>。<a href="#installation">安装说明</a> · <a href="trace_base_peak.py">脚本源码</a></p>
+<pre class="powershell"><code>.\.venv\Scripts\python.exe .\desktop\theory\trace_base_peak.py</code></pre>
+</article><article aria-labelledby="caffeine">
+<h1 id="caffeine">咖啡因的 20 eV 串联质谱，可以手算到哪一步？</h1>
+<p>给定咖啡因的分子式，可以算出质子化前体的理论 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math>。给定一个碎片的组成假设，也可以算出它应出现在哪里。至于哪个碎片会成为基峰、它与其他峰相差多少强度，要看模型输出，并用实测谱检验。这个例子保留了三个层次的原始数字。<a href="../examples/caffeine/predicted-peaks.csv">预测峰表</a> · <a href="../examples/caffeine/predicted-spectrum.mgf">预测谱 MGF</a> · <a href="../examples/caffeine/massbank-BML00705.txt">MassBank 原始记录</a></p>
+<p><img src="../examples/caffeine/spectrum.png" alt="咖啡因镜像质谱，上方为 ICEBERG 预测，下方为 MassBank 实测；二者的最强峰均接近 m/z 138.066" /></p>
+<p>工作台输入为咖啡因、正离子 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>M</mi><mo>+</mo><mi>H</mi><msup><mo stretchy="false" form="postfix">]</mo><mo>+</mo></msup></mrow><annotation encoding="application/x-tex">[M+H]^+</annotation></semantics></math>、QTOF、20 eV。参考谱由华盛顿州立大学的 D. J. Cuthbertson、S. R. Johnson 和 B. M. Lange 提供。仪器为 Agilent 6520 QTOF，碰撞气为氮气，产物离子扫描范围为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math> 100–1000。镜像图将实测峰朝下画，两条谱的强度都取正值。<a href="https://massbank.eu/MassBank/RecordDisplay?id=MSBNK-Washington_State_Univ-BML00705">MassBank 记录 BML00705</a> · <a href="../THIRD_PARTY.md">数据署名与许可</a></p>
+<h2 id="caffeine-s1">1. 从分子式算前体</h2>
+<p>咖啡因的中性分子式为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">C</mi><mn mathvariant="normal">8</mn></msub><msub><mi mathvariant="normal">H</mi><mn mathvariant="normal">10</mn></msub><msub><mi mathvariant="normal">N</mi><mn mathvariant="normal">4</mn></msub><msub><mi mathvariant="normal">O</mi><mn mathvariant="normal">2</mn></msub></mrow><annotation encoding="application/x-tex">\mathrm{C_8H_{10}N_4O_2}</annotation></semantics></math>。下表列出工作台所用 RDKit 版本中相应的单同位素质量。计算保留中间位数，实验记录和导出文件各按自己的精度显示。<a href="../../src/ms_pred/common/chem_utils.py">质量表与离子修正</a> · <a href="../predict_iceberg.py">工作台的前体计算</a></p>
+<table>
+<thead>
+<tr>
+<th>同位素</th>
+<th style="text-align: right;">单个原子质量 / u</th>
+<th style="text-align: right;">原子数</th>
+<th style="text-align: right;">质量贡献 / u</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>¹²C</td>
+<td style="text-align: right;">12.000000000</td>
+<td style="text-align: right;">8</td>
+<td style="text-align: right;">96.000000000</td>
+</tr>
+<tr>
+<td>¹H</td>
+<td style="text-align: right;">1.007825032</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">10.078250320</td>
+</tr>
+<tr>
+<td>¹⁴N</td>
+<td style="text-align: right;">14.003074000</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">56.012296000</td>
+</tr>
+<tr>
+<td>¹⁶O</td>
+<td style="text-align: right;">15.994914620</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">31.989829240</td>
+</tr>
+<tr>
+<td><strong>中性咖啡因</strong></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"><strong>194.080375560</strong></td>
+</tr>
+</tbody>
+</table>
+<p>工作台按氢原子质量减去电子质量计算正离子加合修正，即 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.007825032</mn><mo>−</mo><mn>0.00054858</mn><mo>=</mo><mn>1.007276452</mn></mrow><annotation encoding="application/x-tex">1.007825032-0.00054858=1.007276452</annotation></semantics></math> u。前体带一个正电荷，因此</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>m</mi><mi>/</mi><mi>z</mi><msub><mo stretchy="false" form="postfix">)</mo><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">c</mi></mrow></msub><mo>=</mo><mfrac><mrow><mn>194.080375560</mn><mo>+</mo><mn>1.007276452</mn></mrow><mn>1</mn></mfrac><mo>=</mo><mn>195.087652012</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">(m/z)_{\mathrm{prec}}=\frac{194.080375560+1.007276452}{1}=195.087652012.</annotation></semantics></math></p>
+<p>预测 MGF 的前体字段为 <strong>195.087652</strong>。MassBank 在前体元数据中记为 <strong>195.0877</strong>，在产物离子峰表中另列出 <strong>195.0867</strong> 的残余前体峰。下面的逐峰比较使用峰表里的数值，重算前体时则使用分子式。<a href="../examples/caffeine/massbank-BML00705.txt">原始峰表与前体字段</a></p>
+<h2 id="caffeine-s2">2. 从基峰提出一个可检验的组成假设</h2>
+<p>预测基峰在 <strong>138.06619</strong>，实测基峰在 <strong>138.0657</strong>。若前体和产物都带一个正电荷，则两者的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math> 数值差可直接换算为中性丢失的质量。用预测前体与预测基峰相减，得到 <strong>57.021462012 u</strong>。从前体离子式 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">C</mi><mn mathvariant="normal">8</mn></msub><msub><mi mathvariant="normal">H</mi><mn mathvariant="normal">11</mn></msub><msub><mi mathvariant="normal">N</mi><mn mathvariant="normal">4</mn></msub><msubsup><mi mathvariant="normal">O</mi><mn mathvariant="normal">2</mn><mo mathvariant="normal">+</mo></msubsup></mrow><annotation encoding="application/x-tex">\mathrm{C_8H_{11}N_4O_2^+}</annotation></semantics></math> 中扣除 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">C</mi><mn mathvariant="normal">2</mn></msub><msub><mi mathvariant="normal">H</mi><mn mathvariant="normal">3</mn></msub><mi mathvariant="normal">N</mi><mi mathvariant="normal">O</mi></mrow><annotation encoding="application/x-tex">\mathrm{C_2H_3NO}</annotation></semantics></math>，正好留下 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="normal">C</mi><mn mathvariant="normal">6</mn></msub><msub><mi mathvariant="normal">H</mi><mn mathvariant="normal">8</mn></msub><msub><mi mathvariant="normal">N</mi><mn mathvariant="normal">3</mn></msub><msup><mi mathvariant="normal">O</mi><mo mathvariant="normal">+</mo></msup></mrow><annotation encoding="application/x-tex">\mathrm{C_6H_8N_3O^+}</annotation></semantics></math>。用同一质量表检验这个假设，</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mo stretchy="false" form="prefix">(</mo><mrow><msub><mi mathvariant="normal">C</mi><mn mathvariant="normal">2</mn></msub><msub><mi mathvariant="normal">H</mi><mn mathvariant="normal">3</mn></msub><mi mathvariant="normal">N</mi><mi mathvariant="normal">O</mi></mrow><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>2</mn><mo stretchy="false" form="prefix">(</mo><mn>12</mn><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>3</mn><mo stretchy="false" form="prefix">(</mo><mn>1.007825032</mn><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>14.003074</mn><mo>+</mo><mn>15.994914620</mn><mo>=</mo><mn>57.021463716</mn><mspace width="0.222em"></mspace><mi mathvariant="normal">u</mi><mo>,</mo></mrow><annotation encoding="application/x-tex">m(\mathrm{C_2H_3NO})=2(12)+3(1.007825032)+14.003074+15.994914620=57.021463716\ \mathrm{u},</annotation></semantics></math></p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><mi>m</mi><mi>/</mi><mi>z</mi><msub><mo stretchy="false" form="postfix">)</mo><mrow><mi mathvariant="normal">c</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">n</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">d</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">e</mi></mrow></msub><mo>=</mo><mn>195.087652012</mn><mo>−</mo><mn>57.021463716</mn><mo>=</mo><mn>138.066188296</mn><mi>.</mi></mrow><annotation encoding="application/x-tex">(m/z)_{\mathrm{candidate}}=195.087652012-57.021463716=138.066188296.</annotation></semantics></math></p>
+<p>候选离子质量四舍五入到五位小数，与预测基峰的导出值一致。它满足元素守恒和电荷守恒。这里得到的是<strong>净丢失的元素组成假设</strong>。同一组成可以对应不同结构或连续几步丢失，这条记录本身未标注具体断键、质子转移或反应顺序。<a href="../examples/caffeine/predicted-peaks.csv">预测基峰原始行</a> · <a href="../examples/caffeine/massbank-BML00705.txt">实测峰列表</a></p>
+<p>将预测 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>m</mi><mi>p</mi></msub><annotation encoding="application/x-tex">m_p</annotation></semantics></math> 和实测 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>m</mi><mi>o</mi></msub><annotation encoding="application/x-tex">m_o</annotation></semantics></math> 按带符号的相对偏差比较，基峰的结果为</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>δ</mi><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">m</mi></mrow></msub><mo>=</mo><msup><mn>10</mn><mn>6</mn></msup><mfrac><mrow><msub><mi>m</mi><mi>p</mi></msub><mo>−</mo><msub><mi>m</mi><mi>o</mi></msub></mrow><msub><mi>m</mi><mi>o</mi></msub></mfrac><mo>=</mo><msup><mn>10</mn><mn>6</mn></msup><mfrac><mrow><mn>138.06619</mn><mo>−</mo><mn>138.0657</mn></mrow><mn>138.0657</mn></mfrac><mo>=</mo><mi>+</mi><mn>3.55</mn><mspace width="0.222em"></mspace><mrow><mi mathvariant="normal">p</mi><mi mathvariant="normal">p</mi><mi mathvariant="normal">m</mi></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">\delta_{\mathrm{ppm}}=10^6\frac{m_p-m_o}{m_o}
+=10^6\frac{138.06619-138.0657}{138.0657}=+3.55\ \mathrm{ppm}.</annotation></semantics></math></p>
+<p>正号表示预测峰略偏高。这个差值回答峰位置是否接近。峰强吻合程度需要单独看。</p>
+<h2 id="caffeine-s3">3. 逐峰比较位置和强度</h2>
+<p>预测峰表有 <strong>284</strong> 行，其中 <strong>198</strong> 个峰落在这份参考记录的扫描范围内，另 <strong>86</strong> 个低于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math> 100。实测谱列出 <strong>14</strong> 个峰。先限制到仪器覆盖的范围，再将每张谱的基峰各设为 100。对实测谱使用原始强度列，例如 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math> 110.0712 的强度为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>100</mn><mo>×</mo><mn>1973</mn><mi>/</mi><mn>7595</mn><mo>=</mo><mn>25.978</mn></mrow><annotation encoding="application/x-tex">100\times1973/7595=25.978</annotation></semantics></math>。<a href="../examples/caffeine/massbank-BML00705.txt">参考记录的扫描范围与强度</a></p>
+<p>下面采用一个可以复算的配对规则。列出所有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><msub><mi>m</mi><mi>p</mi></msub><mo>−</mo><msub><mi>m</mi><mi>o</mi></msub><mo stretchy="false" form="prefix">|</mo><mo>≤</mo><mn>0.010</mn></mrow><annotation encoding="application/x-tex">|m_p-m_o|\leq 0.010</annotation></semantics></math> 的候选峰对，按绝对差从小到大取用，每个预测峰和实测峰各用一次。差值相同时先取较小的实测 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math>，再取较小的预测 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math>。保留残余前体峰，使用线性强度，全程不截取最强的若干峰。表中的横线表示该规则下没有配对。<a href="reproduce_caffeine.py">逐峰配对脚本</a></p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">实测 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math></th>
+<th style="text-align: right;">实测相对强度</th>
+<th style="text-align: right;">预测 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math></th>
+<th style="text-align: right;">预测相对强度</th>
+<th style="text-align: right;">偏差 / ppm</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">109.0403</td>
+<td style="text-align: right;">3.871</td>
+<td style="text-align: right;">109.03964</td>
+<td style="text-align: right;">2.329</td>
+<td style="text-align: right;">−6.05</td>
+</tr>
+<tr>
+<td style="text-align: right;">109.0641</td>
+<td style="text-align: right;">0.540</td>
+<td style="text-align: right;">109.06345</td>
+<td style="text-align: right;">2.437</td>
+<td style="text-align: right;">−5.96</td>
+</tr>
+<tr>
+<td style="text-align: right;">110.0712</td>
+<td style="text-align: right;">25.978</td>
+<td style="text-align: right;">110.07127</td>
+<td style="text-align: right;">41.380</td>
+<td style="text-align: right;">+0.64</td>
+</tr>
+<tr>
+<td style="text-align: right;">110.1050</td>
+<td style="text-align: right;">0.513</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">110.1684</td>
+<td style="text-align: right;">0.513</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">111.0550</td>
+<td style="text-align: right;">2.265</td>
+<td style="text-align: right;">111.05529</td>
+<td style="text-align: right;">1.854</td>
+<td style="text-align: right;">+2.61</td>
+</tr>
+<tr>
+<td style="text-align: right;">123.0427</td>
+<td style="text-align: right;">2.778</td>
+<td style="text-align: right;">123.04272</td>
+<td style="text-align: right;">13.793</td>
+<td style="text-align: right;">+0.16</td>
+</tr>
+<tr>
+<td style="text-align: right;"><strong>138.0657</strong></td>
+<td style="text-align: right;"><strong>100.000</strong></td>
+<td style="text-align: right;"><strong>138.06619</strong></td>
+<td style="text-align: right;"><strong>100.000</strong></td>
+<td style="text-align: right;"><strong>+3.55</strong></td>
+</tr>
+<tr>
+<td style="text-align: right;">138.0978</td>
+<td style="text-align: right;">1.843</td>
+<td style="text-align: right;">138.09000</td>
+<td style="text-align: right;">0.048</td>
+<td style="text-align: right;">−56.48</td>
+</tr>
+<tr>
+<td style="text-align: right;">138.1043</td>
+<td style="text-align: right;">1.132</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">138.1218</td>
+<td style="text-align: right;">1.606</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">138.1466</td>
+<td style="text-align: right;">0.698</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">138.1747</td>
+<td style="text-align: right;">1.909</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td style="text-align: right;">195.0867</td>
+<td style="text-align: right;">25.569</td>
+<td style="text-align: right;">195.08765</td>
+<td style="text-align: right;">65.953</td>
+<td style="text-align: right;">+4.87</td>
+</tr>
+</tbody>
+</table>
+<p><strong>峰位接近时，峰高仍可能相差明显。</strong> 例如 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math> 123.0427 的位置仅差 <strong>+0.16 ppm</strong>，预测相对强度却约为实测的 <strong>5 倍</strong>。两边基峰同为 100 则是各自归一化的结果，可检验的是哪一个 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math> 成为最强峰。</p>
+<h2 id="caffeine-s4">4. 怎样把峰表压缩为一个分数？</h2>
+<p>设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi mathvariant="script">𝒫</mi><annotation encoding="application/x-tex">\mathcal P</annotation></semantics></math> 是扫描范围内的全部预测峰，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi mathvariant="script">𝒪</mi><annotation encoding="application/x-tex">\mathcal O</annotation></semantics></math> 是全部实测峰，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi mathvariant="script">ℳ</mi><annotation encoding="application/x-tex">\mathcal M</annotation></semantics></math> 是配对集合。对预测峰 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> 的强度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>p</mi><mi>i</mi></msub><annotation encoding="application/x-tex">p_i</annotation></semantics></math> 和实测峰 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>j</mi><annotation encoding="application/x-tex">j</annotation></semantics></math> 的强度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>o</mi><mi>j</mi></msub><annotation encoding="application/x-tex">o_j</annotation></semantics></math>，下式给出两张谱的线性强度余弦。未配对峰对分子的贡献为零，仍计入各自的范数。</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>S</mi><mo>=</mo><mfrac><mrow><munder><mo>∑</mo><mrow><mo stretchy="false" form="prefix">(</mo><mi>i</mi><mo>,</mo><mi>j</mi><mo stretchy="false" form="postfix">)</mo><mo>∈</mo><mi mathvariant="script">ℳ</mi></mrow></munder><msub><mi>p</mi><mi>i</mi></msub><msub><mi>o</mi><mi>j</mi></msub></mrow><mrow><msqrt><mrow><munder><mo>∑</mo><mrow><mi>i</mi><mo>∈</mo><mi mathvariant="script">𝒫</mi></mrow></munder><msubsup><mi>p</mi><mi>i</mi><mn>2</mn></msubsup></mrow></msqrt><msqrt><mrow><munder><mo>∑</mo><mrow><mi>j</mi><mo>∈</mo><mi mathvariant="script">𝒪</mi></mrow></munder><msubsup><mi>o</mi><mi>j</mi><mn>2</mn></msubsup></mrow></msqrt></mrow></mfrac><mi>.</mi></mrow><annotation encoding="application/x-tex">S=\frac{\sum_{(i,j)\in\mathcal M}p_i o_j}
+{\sqrt{\sum_{i\in\mathcal P}p_i^2}\sqrt{\sum_{j\in\mathcal O}o_j^2}}.</annotation></semantics></math></p>
+<p>另算实测强度覆盖率，将已配对实测峰的强度之和除以全部实测峰的强度之和。容差收紧后，可以直接看到两项指标各自对弱峰有多敏感。</p>
+<table>
+<colgroup>
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+<col style="width: 20%" />
+</colgroup>
+<thead>
+<tr>
+<th style="text-align: right;">允许的绝对 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math> 差</th>
+<th style="text-align: right;">配对数 / 实测峰数</th>
+<th style="text-align: right;">配对数 / 范围内预测峰数</th>
+<th style="text-align: right;">实测强度覆盖率</th>
+<th style="text-align: right;">线性余弦</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">0.010</td>
+<td style="text-align: right;">8 / 14</td>
+<td style="text-align: right;">8 / 198</td>
+<td style="text-align: right;">96.2340%</td>
+<td style="text-align: right;">0.937372</td>
+</tr>
+<tr>
+<td style="text-align: right;">0.001</td>
+<td style="text-align: right;">7 / 14</td>
+<td style="text-align: right;">7 / 198</td>
+<td style="text-align: right;">95.1447%</td>
+<td style="text-align: right;">0.937365</td>
+</tr>
+</tbody>
+</table>
+<p>收紧窗口后，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi><mi>/</mi><mi>z</mi></mrow><annotation encoding="application/x-tex">m/z</annotation></semantics></math> 138.0978 的配对消失。它所配到的预测峰强度只有 <strong>0.048</strong>，所以对余弦的影响很小。<strong>0.937372</strong> 描述这一对谱在上述扫描范围、容差与强度处理下的相似程度。若要给一个未知物排候选名次，还需准备候选结构，并在相同规则下对每一个结构进行比较。<a href="reproduce_caffeine.py">配对与计分实现</a></p>
+<h2 id="caffeine-s5">复算</h2>
+<p>在仓库根目录用 Python 3.8 或更高版本执行下列命令。脚本只使用标准库，读取同仓库的预测 CSV 和 MassBank 记录；可直接检查质量加和、全部 14 行匹配以及两个容差的结果。</p>
+<pre class="sh"><code>python desktop/theory/reproduce_caffeine.py</code></pre>
+<p>要重新运行模型生成预测峰表，可在装好工作台后执行以下命令。省略参数时，命令行入口采用本页对应的咖啡因、正离子、QTOF 和 20 eV 设置。<a href="#installation">安装与运行说明</a></p>
+<pre class="powershell"><code>.\desktop\Run-Prediction.cmd</code></pre>
+</article><article aria-labelledby="installation">
+<h1 id="installation">ICEBERG 2.0 分子质谱工作台</h1>
+<p>在 Windows 上从分子的 SMILES 预测串联质谱（MS/MS）。输入一个中性分子的结构，选择离子形式、仪器和碰撞能量，工作台就会用本机 CPU 生成谱峰的位置与相对强度。</p>
+<p>工作台 <strong>v1.1.0</strong> 的顶部工具栏可以切换 <strong>中文 / English</strong>，也可以打开当前语言的<strong>模型原理</strong>。安装后，阅读原理和运行预测都可以离线进行。在浏览器打开 <code>desktop\theory\guide.zh.html</code> 或 <code>guide.en.html</code> 也可阅读本地教程。GitHub 上的每页教程也有对应语言的切换链接。</p>
+<p><img src="../assets/workbench.png" alt="工作台展示咖啡因在 20 eV 下的预测谱与 MassBank 实测谱" /></p>
+<h2 id="installation-s1">跟着一个峰理解模型</h2>
+<p>咖啡因在 20 eV 下的预测基峰为 <strong>m/z 138.06619</strong>。点开下面任一页，可以从自己感兴趣的环节开始。</p>
+<ol type="1">
+<li><a href="#physics">从中性分子到带电碎片</a>　用同位素质量计算前体，理解碰撞能量、碎裂和仪器读数。</li>
+<li><a href="#model">从分子图到预测强度</a>　跟踪生成器和强度模型的输入、计算和输出。</li>
+<li><a href="#trace">查看基峰的实际推断记录</a>　把同一预测峰追溯到模型保留的原子子图。</li>
+<li><a href="#caffeine">用原始文件复算咖啡因</a>　逐行比对实测峰，计算 ppm 误差，检验改变匹配容差会发生什么。</li>
+</ol>
+<h2 id="installation-s2">安装和启动</h2>
+<ol type="1">
+<li>下载完整的工作台发布包并解压到可写目录，保留根目录下的 <code>src</code> 和 <code>desktop</code>。也可以下载这个分支的源码 ZIP。<a href="https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.1.0">v1.1.0 发布包</a> · <a href="https://github.com/FelixJiashengFu/ms-pred/archive/refs/heads/iceberg-2.0-workbench.zip">工作台分支 ZIP</a></li>
+<li>在 <strong>64 位 Windows</strong> 中双击 <code>desktop\Install.cmd</code>。首次安装需要联网。安装程序会准备 uv 和 64 位 Python 3.11，将依赖装入仓库根目录的 <code>.venv</code>，从作者公开的 MassSpecGym 下载包获取两份模型权重，并校验 SHA-256。权重保存在 <code>models\iceberg-2.0</code>。</li>
+<li>双击 <code>desktop\Run-Workbench.cmd</code> 打开工作台并在工具栏选择语言。窗口使用 Microsoft Edge WebView2 Runtime。系统缺少该组件时，可安装 Microsoft 的 Evergreen Runtime。<a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section">WebView2 下载页</a></li>
+</ol>
+<p>如果已经下载 <code>iceberg_dag_gen_msg_best.ckpt</code> 和 <code>iceberg_dag_inten_msg_best.ckpt</code>，可将它们放入同一目录，并在<strong>仓库根目录</strong>打开 PowerShell 执行以下命令。将示例路径替换为自己的权重目录。</p>
+<pre class="powershell"><code>.\desktop\Install.cmd -WeightsDirectory &quot;D:\Downloads\ICEBERG-weights&quot;</code></pre>
+<h2 id="installation-s3">跑一次咖啡因预测</h2>
+<p>在左侧选择 <strong>载入示例 → 咖啡因</strong>，点击结构图可放大查看。保持 <code>[M+H]+</code>、<code>QTOF</code> 和 <code>20 eV</code>，点击 <strong>运行预测</strong>。本机 Windows 单线程 CPU 验证得到前体离子 <strong>m/z 195.08765</strong>，基峰 <strong>m/z 138.06619</strong>，共 <strong>284 个预测峰</strong>。切换 <strong>叠加实测谱</strong> 可以看到 MassBank 在相同碰撞能量下记录的基峰 <strong>m/z 138.0657</strong>。<a href="../examples/caffeine">咖啡因示例文件</a> · <a href="https://massbank.eu/MassBank/RecordDisplay?id=MSBNK-Washington_State_Univ-BML00705">MassBank 实测记录 BML00705</a></p>
+<p>要预测自己的分子，可粘贴一个连通、电中性的 SMILES，选择 <code>[M+H]+</code> 或 <code>[M-H]-</code>、<code>QTOF</code> 或 <code>Orbitrap</code>，并以 eV 填入碰撞能量。预测期间可以查看运行日志或取消。预测完成后可查看按强度排序的峰表，通过 <strong>历史记录</strong> 恢复以前的参数和结果。</p>
+<ul>
+<li><strong>查看细节</strong>　将鼠标移至谱峰查看读数，按住 Ctrl 滚动鼠标滚轮可缩放界面。</li>
+<li><strong>导出</strong>　选择 3600 × 1728 的 PNG 或可放大的 SVG 保存图像，使用 CSV 或 MGF 保存峰数据。</li>
+<li><strong>查找结果</strong>　从导出菜单选择 <strong>打开结果文件夹</strong>。面板运行记录位于 <code>%LOCALAPPDATA%\ICEBERG-Workbench\runs</code>，命令行预测默认位于同一应用目录下的 <code>predictions</code>。可用环境变量 <code>ICEBERG_DATA_DIR</code> 自定义应用数据目录。</li>
+</ul>
+<h2 id="installation-s4">命令行预测</h2>
+<p>在仓库根目录运行下面的阿司匹林示例。Windows 单线程 CPU 验证得到前体离子 <strong>m/z 179.03498</strong>、<strong>262 个预测峰</strong>。</p>
+<pre class="powershell"><code>.\desktop\Run-Prediction.cmd --name Aspirin --smiles &quot;CC(=O)Oc1ccccc1C(=O)O&quot; --adduct &quot;[M-H]-&quot; --instrument QTOF --energy 25</code></pre>
+<p>工作台使用 ICEBERG 2.0 的公开 MassSpecGym 权重。NIST 训练权重由模型作者按其授权流程提供。引用研究或复用参考谱时，请查看模型、软件和数据各自的出处。<a href="https://doi.org/10.1038/s41592-026-03376-4">论文</a> · <a href="https://github.com/coleygroup/ms-pred/tree/iceberg_2.0#demo">上游模型说明</a> · <a href="../THIRD_PARTY.md">第三方署名</a></p>
+</article></main></div></body></html>

@@ -1,12 +1,12 @@
 #  Mass Spectrum Predictor
 
-## Windows desktop workbench for ICEBERG 2.0
+**中文** · [English](README.en.md)
 
-ICEBERG Workbench runs local CPU predictions from SMILES and displays the
-fragment spectrum alongside its peak table. The Chinese Windows interface
-includes a vector molecule viewer, run history and PNG, SVG, CSV and MGF export.
+## ICEBERG 2.0 Windows 工作台
 
-[下载 Windows 工作台](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.0.0) · [安装与使用说明](desktop/README.md)
+ICEBERG 工作台在本机 CPU 上从 SMILES 预测串联质谱，提供矢量结构图、峰表、历史记录及 PNG、SVG、CSV、MGF 导出。右上角可以切换中文和 English，旁边的「模型原理」打开带数学公式的离线手册。
+
+[下载 Windows 双语工作台](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.1.0) · [安装与使用说明](desktop/README.md) · [完整模型数学推导](desktop/theory/MODEL.md)
 
 ![ICEBERG Workbench showing the caffeine spectrum](desktop/assets/workbench.png)
 

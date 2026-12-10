@@ -19,9 +19,19 @@ from workbench_paths import DATA, DESKTOP, RUNS, SAMPLE
 
 EXPORTS = {"png": "spectrum-HD.png", "svg": "spectrum.svg",
            "csv": "predicted-peaks.csv", "mgf": "predicted-spectrum.mgf"}
+WINDOW_TITLES = {"zh": "ICEBERG 2.0  ·  分子质谱工作台",
+                 "en": "ICEBERG 2.0  ·  Molecular MS/MS Workbench"}
 
 
-def _render_chart(path, result):
+def _saved_language():
+    try:
+        language = (DATA / "language.txt").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        return "zh"
+    return language if language in WINDOW_TITLES else "zh"
+
+
+def _render_chart(path, result, language):
     import matplotlib
     matplotlib.use("Agg")
     from predict_iceberg import plot_spectrum
@@ -31,7 +41,7 @@ def _render_chart(path, result):
         reference = (result["reference"], "MassBank BML00705 · Cuthbertson, Johnson & Lange · CC BY-SA")
     with matplotlib.rc_context({"font.sans-serif": ["Microsoft YaHei", "DejaVu Sans"]}):
         plot_spectrum(path, result["name"], result["adduct"], result["energy"],
-                      result["precursor"], result["peaks"], reference)
+                      result["precursor"], result["peaks"], reference, language=language)
 
 
 def _wire(result):
@@ -51,12 +61,39 @@ class Bridge:
         self._completed = None
         self._error = None
         self._cancelled = False
+        self._language = _saved_language()
 
     def bootstrap(self):
         with self._lock:
             if self._current is None:
                 self._current = sample_result()
-            return {"presets": PRESETS, "sample": _wire(self._current)}
+            return {"presets": PRESETS, "sample": _wire(self._current), "language": self._language}
+
+    def set_language(self, language):
+        if language not in ("zh", "en"):
+            return {"ok": False, "error": "Choose 中文 or English."}
+        with self._lock:
+            DATA.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=DATA, delete=False) as tmp:
+                staging = Path(tmp.name)
+            try:
+                staging.write_text(language, encoding="utf-8")
+                staging.replace(DATA / "language.txt")
+            finally:
+                staging.unlink(missing_ok=True)
+            self._language = language
+        if self._window:
+            self._window.set_title(WINDOW_TITLES[language])
+        return {"ok": True}
+
+    def open_theory(self, language):
+        if language not in ("zh", "en"):
+            return {"ok": False, "error": "Choose 中文 or English."}
+        path = DESKTOP / "theory" / f"guide.{language}.html"
+        if not path.is_file():
+            return {"ok": False, "error": "本地原理文档缺失" if language == "zh" else "Local model guide is missing."}
+        os.startfile(str(path))
+        return {"ok": True}
 
     def preview(self, smiles):
         from rdkit import Chem, rdBase
@@ -195,6 +232,7 @@ class Bridge:
             if self._current is None:
                 return {"ok": False, "error": "尚无可导出的预测结果"}
             result = self._current
+            language = self._language
             directory = result["path"]
         try:
             if kind == "folder":
@@ -218,7 +256,7 @@ class Bridge:
             try:
                 if kind in ("png", "svg"):
                     with self._render_lock:
-                        _render_chart(staging, result)
+                        _render_chart(staging, result, language)
                 else:
                     source = directory / filename
                     shutil.copyfile(source, staging)
@@ -262,7 +300,7 @@ def main():
     webview.settings["ALLOW_FILE_URLS"] = False
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
     window = webview.create_window(
-        "ICEBERG 2.0  ·  分子质谱工作台", page.as_uri(), js_api=bridge,
+        WINDOW_TITLES[bridge._language], page.as_uri(), js_api=bridge,
         width=width, height=height, min_size=(min(740, width), min(500, height)),
         text_select=True, zoomable=True, background_color="#e4f0fc",
     )
@@ -292,5 +330,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        ctypes.windll.user32.MessageBoxW(None, str(exc), "ICEBERG 工作台启动失败", 0x10)
+        title = "ICEBERG 工作台启动失败" if _saved_language() == "zh" else "ICEBERG Workbench could not start"
+        ctypes.windll.user32.MessageBoxW(None, str(exc), title, 0x10)
         raise

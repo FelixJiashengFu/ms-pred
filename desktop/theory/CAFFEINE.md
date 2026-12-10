@@ -1,5 +1,7 @@
 # 咖啡因的 20 eV 串联质谱，可以手算到哪一步？
 
+**中文** | [English](CAFFEINE.en.md)
+
 给定咖啡因的分子式，可以算出质子化前体的理论 $m/z$。给定一个碎片的组成假设，也可以算出它应出现在哪里。至于哪个碎片会成为基峰、它与其他峰相差多少强度，要看模型输出，并用实测谱检验。这个例子保留了三个层次的原始数字。[预测峰表](../examples/caffeine/predicted-peaks.csv) · [预测谱 MGF](../examples/caffeine/predicted-spectrum.mgf) · [MassBank 原始记录](../examples/caffeine/massbank-BML00705.txt)
 
 ![咖啡因镜像质谱，上方为 ICEBERG 预测，下方为 MassBank 实测；二者的最强峰均接近 m/z 138.066](../examples/caffeine/spectrum.png)

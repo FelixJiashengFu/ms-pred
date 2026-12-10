@@ -1,6 +1,10 @@
 # ICEBERG 2.0 分子质谱工作台
 
+**中文** | [English](README.en.md)
+
 在 Windows 上从分子的 SMILES 预测串联质谱（MS/MS）。输入一个中性分子的结构，选择离子形式、仪器和碰撞能量，工作台就会用本机 CPU 生成谱峰的位置与相对强度。
+
+工作台 **v1.1.0** 的顶部工具栏可以切换 **中文 / English**，也可以打开当前语言的**模型原理**。安装后，阅读原理和运行预测都可以离线进行。在浏览器打开 `desktop\theory\guide.zh.html` 或 `guide.en.html` 也可阅读本地教程。GitHub 上的每页教程也有对应语言的切换链接。
 
 ![工作台展示咖啡因在 20 eV 下的预测谱与 MassBank 实测谱](assets/workbench.png)
 
@@ -15,9 +19,9 @@
 
 ## 安装和启动
 
-1. 下载完整的工作台发布包并解压到可写目录，保留根目录下的 `src` 和 `desktop`。也可以下载这个分支的源码 ZIP。[发布包](https://github.com/FelixJiashengFu/ms-pred/releases) · [工作台分支 ZIP](https://github.com/FelixJiashengFu/ms-pred/archive/refs/heads/iceberg-2.0-workbench.zip)
+1. 下载完整的工作台发布包并解压到可写目录，保留根目录下的 `src` 和 `desktop`。也可以下载这个分支的源码 ZIP。[v1.1.0 发布包](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.1.0) · [工作台分支 ZIP](https://github.com/FelixJiashengFu/ms-pred/archive/refs/heads/iceberg-2.0-workbench.zip)
 2. 在 **64 位 Windows** 中双击 `desktop\Install.cmd`。首次安装需要联网。安装程序会准备 uv 和 64 位 Python 3.11，将依赖装入仓库根目录的 `.venv`，从作者公开的 MassSpecGym 下载包获取两份模型权重，并校验 SHA-256。权重保存在 `models\iceberg-2.0`。
-3. 双击 `desktop\Run-Workbench.cmd` 打开中文面板。窗口使用 Microsoft Edge WebView2 Runtime。系统缺少该组件时，可安装 Microsoft 的 Evergreen Runtime。[WebView2 下载页](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section)
+3. 双击 `desktop\Run-Workbench.cmd` 打开工作台并在工具栏选择语言。窗口使用 Microsoft Edge WebView2 Runtime。系统缺少该组件时，可安装 Microsoft 的 Evergreen Runtime。[WebView2 下载页](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section)
 
 如果已经下载 `iceberg_dag_gen_msg_best.ckpt` 和 `iceberg_dag_inten_msg_best.ckpt`，可将它们放入同一目录，并在**仓库根目录**打开 PowerShell 执行以下命令。将示例路径替换为自己的权重目录。
 

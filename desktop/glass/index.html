@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <title>ICEBERG 2.0 · 分子质谱工作台</title>
+  <title data-copy="pageTitle">ICEBERG 2.0 · 分子质谱工作台</title>
   <link rel="stylesheet" href="vendor/liquid-glass.css">
   <link rel="stylesheet" href="style.css">
   <script defer src="vendor/liquid-glass.js"></script>
+  <script defer src="language.js"></script>
   <script defer src="chart.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -25,6 +26,8 @@
       <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2v4m6-4v4m-6 12v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4"/><rect x="10" y="10" width="4" height="4" rx=".5"/></symbol>
       <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
       <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+      <symbol id="i-language" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 5.5c3-1.7 6-1.1 9 1 3-2.1 6-2.7 9-1V19c-3-1.7-6-1.2-9 1-3-2.2-6-2.7-9-1zM12 6.5V20"/></symbol>
       <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5M7 10h6m-3-3v6"/></symbol>
     </defs>
   </svg>
@@ -51,86 +54,96 @@
         </span>
         <div class="wordmark">ICEBERG<span class="version">2.0</span></div>
         <span class="brand-divider"></span>
-        <h1>分子质谱工作台</h1>
+        <h1 data-copy="workbench">分子质谱工作台</h1>
       </div>
       <div class="header-actions">
-        <span class="engine"><span class="live-dot"></span>本地 CPU</span>
-        <button id="history" class="glass-button history-button" type="button">
-          <svg class="icon"><use href="#i-history"/></svg><span>历史记录</span>
+        <span class="engine"><span class="live-dot"></span><span data-copy="engine">本地 CPU</span></span>
+        <button id="openTheory" class="glass-button guide-button" type="button" title="模型原理" aria-label="模型原理" data-title-key="guide" data-aria-label-key="guide" disabled>
+          <svg class="icon" aria-hidden="true"><use href="#i-book"/></svg><span data-copy="guide">模型原理</span>
+        </button>
+        <div class="select-action language-select">
+          <svg class="icon language-icon" aria-hidden="true"><use href="#i-language"/></svg>
+          <select id="language" aria-label="界面语言" data-aria-label-key="language" disabled>
+            <option lang="zh-CN" value="zh">中文</option><option lang="en" value="en">English</option>
+          </select>
+          <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </div>
+        <button id="history" title="历史记录" aria-label="历史记录" data-title-key="history" data-aria-label-key="history" class="glass-button history-button" type="button">
+          <svg class="icon"><use href="#i-history"/></svg><span data-copy="history">历史记录</span>
         </button>
       </div>
     </header>
 
     <main class="columns">
-      <aside class="inputs glass" aria-label="预测参数">
+      <aside class="inputs glass" aria-label="预测参数" data-aria-label-key="parameters">
         <div class="section-line">
-          <h2><svg class="icon"><use href="#i-structure"/></svg>分子输入</h2>
+          <h2><svg class="icon"><use href="#i-structure"/></svg><span data-copy="moleculeInput">分子输入</span></h2>
           <div class="select-action compact">
-            <select id="preset" aria-label="载入示例"><option value="">载入示例</option><option value="caffeine">咖啡因</option><option value="aspirin">阿司匹林</option></select>
+            <select id="preset" aria-label="载入示例" data-aria-label-key="examples"><option value="" data-copy="examples">载入示例</option><option value="caffeine" data-copy="caffeine">咖啡因</option><option value="aspirin" data-copy="aspirin">阿司匹林</option></select>
             <svg class="icon chevron"><use href="#i-chevron"/></svg>
           </div>
         </div>
         <div class="field">
-          <label for="name">分子名称</label>
-          <input id="name" type="text" autocomplete="off" spellcheck="false" placeholder="输入分子名称">
+          <label for="name" data-copy="name">分子名称</label>
+          <input id="name" type="text" autocomplete="off" spellcheck="false" placeholder="输入分子名称" data-placeholder-key="enterName">
         </div>
         <div class="field">
           <label for="smiles" lang="en">SMILES</label>
-          <textarea id="smiles" rows="2" autocomplete="off" spellcheck="false" placeholder="输入分子的 SMILES 结构"></textarea>
+          <textarea id="smiles" rows="2" autocomplete="off" spellcheck="false" placeholder="输入分子的 SMILES 结构" data-placeholder-key="enterSmiles"></textarea>
         </div>
         <div class="molecule-card">
-          <button type="button" id="zoomMolecule" class="molecule-art" title="放大分子结构" aria-label="放大分子结构"><img id="molecule" alt="分子结构" draggable="false"><svg class="icon zoom-icon"><use href="#i-zoom"/></svg></button>
+          <button type="button" id="zoomMolecule" class="molecule-art" title="放大分子结构" data-title-key="zoom" aria-label="放大分子结构" data-aria-label-key="zoom"><img id="molecule" alt="分子结构" data-alt-key="structure" draggable="false"><svg class="icon zoom-icon"><use href="#i-zoom"/></svg></button>
           <div class="properties"><span id="formula">—</span><span id="molmass">—</span></div>
         </div>
         <div class="conditions">
-          <h2><svg class="icon"><use href="#i-instrument"/></svg>采集条件</h2>
+          <h2><svg class="icon"><use href="#i-instrument"/></svg><span data-copy="conditions">采集条件</span></h2>
           <div class="pair">
-            <div class="field"><label for="adduct">离子形式</label><div class="select-field"><select id="adduct"><option value="[M+H]+">[M+H]+</option><option value="[M-H]-">[M-H]-</option></select><svg class="icon chevron"><use href="#i-chevron"/></svg></div></div>
-            <div class="field"><label for="instrument">仪器类型</label><div class="select-field"><select id="instrument"><option>QTOF</option><option>Orbitrap</option></select><svg class="icon chevron"><use href="#i-chevron"/></svg></div></div>
+            <div class="field"><label for="adduct" data-copy="adduct">离子形式</label><div class="select-field"><select id="adduct"><option value="[M+H]+">[M+H]+</option><option value="[M-H]-">[M-H]-</option></select><svg class="icon chevron"><use href="#i-chevron"/></svg></div></div>
+            <div class="field"><label for="instrument" data-copy="instrument">仪器类型</label><div class="select-field"><select id="instrument"><option>QTOF</option><option>Orbitrap</option></select><svg class="icon chevron"><use href="#i-chevron"/></svg></div></div>
           </div>
-          <div class="field"><label for="energy">碰撞能量</label><div class="unit-field"><input id="energy" type="number" step="any" min="0" inputmode="decimal"><span aria-hidden="true">eV</span></div></div>
+          <div class="field"><label for="energy" data-copy="energy">碰撞能量</label><div class="unit-field"><input id="energy" type="number" step="any" min="0" inputmode="decimal"><span aria-hidden="true">eV</span></div></div>
         </div>
-        <button id="run" class="run-button" type="button">运行预测<svg class="icon"><use href="#i-arrow"/></svg></button>
+        <button id="run" class="run-button" type="button"><span id="runCaption">运行预测</span><svg class="icon"><use href="#i-arrow"/></svg></button>
       </aside>
 
-      <section class="results" aria-label="预测结果">
+      <section class="results" aria-label="预测结果" data-aria-label-key="result">
         <div class="summary glass">
           <div class="summary-line">
             <div class="result-identity">
-              <div class="result-label">预测结果</div>
+              <div class="result-label" data-copy="result">预测结果</div>
               <h2 id="resultName">—</h2>
               <p id="resultMeta"></p>
             </div>
             <div class="select-action export">
               <svg class="icon leading"><use href="#i-export"/></svg>
-              <select id="export" aria-label="导出结果"><option value="">导出结果</option><option value="png">高清 PNG</option><option value="svg">SVG 矢量图</option><option value="csv">CSV 峰表</option><option value="mgf">MGF 质谱</option><option value="folder">打开结果文件夹</option></select>
+              <select id="export" aria-label="导出结果" data-aria-label-key="export"><option value="" data-copy="export">导出结果</option><option value="png" data-copy="png">高清 PNG</option><option value="svg" data-copy="svg">SVG 矢量图</option><option value="csv" data-copy="csv">CSV 峰表</option><option value="mgf" data-copy="mgf">MGF 质谱</option><option value="folder" data-copy="folder">打开结果文件夹</option></select>
               <svg class="icon chevron"><use href="#i-chevron"/></svg>
             </div>
           </div>
           <dl class="stats">
-            <div><dt>前体离子 <span>m/z</span></dt><dd id="precursor">—</dd></div>
-            <div><dt>基峰 <span>m/z</span></dt><dd id="basepeak">—</dd></div>
-            <div><dt>预测峰数</dt><dd id="count">—</dd></div>
+            <div><dt><span data-copy="precursor">前体离子</span> <span>m/z</span></dt><dd id="precursor">—</dd></div>
+            <div><dt><span data-copy="basePeak">基峰</span> <span>m/z</span></dt><dd id="basepeak">—</dd></div>
+            <div><dt data-copy="peakCount">预测峰数</dt><dd id="count">—</dd></div>
           </dl>
         </div>
-        <section class="analysis glass" aria-label="谱图分析">
+        <section class="analysis glass" aria-label="谱图分析" data-aria-label-key="analysis">
           <div class="analysis-toolbar">
-            <nav class="tabs" data-glass="pill" aria-label="结果视图">
-              <button type="button" data-tab="spectrum" aria-selected="true"><svg class="icon"><use href="#i-spectrum"/></svg>谱图</button>
-              <button type="button" data-tab="peaks" aria-selected="false"><svg class="icon"><use href="#i-table"/></svg>峰表</button>
-              <button type="button" data-tab="log" aria-selected="false"><svg class="icon"><use href="#i-log"/></svg>运行日志</button>
+            <nav class="tabs" data-glass="pill" aria-label="结果视图" data-aria-label-key="views">
+              <button type="button" data-tab="spectrum" aria-selected="true"><svg class="icon"><use href="#i-spectrum"/></svg><span data-copy="spectrum">谱图</span></button>
+              <button type="button" data-tab="peaks" aria-selected="false"><svg class="icon"><use href="#i-table"/></svg><span data-copy="peaks">峰表</span></button>
+              <button type="button" data-tab="log" aria-selected="false"><svg class="icon"><use href="#i-log"/></svg><span data-copy="log">运行日志</span></button>
             </nav>
           </div>
           <div data-pane="spectrum" class="spectrum-pane">
             <div class="chart-toolbar">
-              <span class="legend-item"><i></i>预测谱</span>
-              <label id="referenceLabel" class="reference-switch"><input id="reference" type="checkbox" checked><span class="toggle-track" aria-hidden="true"></span>叠加实测谱</label>
+              <span class="legend-item"><i></i><span data-copy="predicted">预测谱</span></span>
+              <label id="referenceLabel" class="reference-switch"><input id="reference" type="checkbox" checked><span class="toggle-track" aria-hidden="true"></span><span data-copy="overlay">叠加实测谱</span></label>
             </div>
             <div id="chart"></div>
             <p id="attribution"></p>
           </div>
           <div data-pane="peaks" class="peaks-pane" hidden>
-            <table><thead><tr><th>强度排名</th><th>m/z</th><th>相对强度 (%)</th></tr></thead><tbody id="peaks"></tbody></table>
+            <table><thead><tr><th data-copy="rank">强度排名</th><th>m/z</th><th data-copy="intensityPercent">相对强度 (%)</th></tr></thead><tbody id="peaks"></tbody></table>
           </div>
           <div data-pane="log" class="log-pane" hidden><pre id="log" aria-live="polite"></pre></div>
         </section>
@@ -138,17 +151,17 @@
     </main>
     <footer class="statusbar">
       <div><span class="status-dot"></span><span id="status" role="status">正在载入工作台…</span></div>
-      <span class="model-info"><svg class="icon"><use href="#i-chip"/></svg>MassSpecGym 权重</span>
+      <span class="model-info"><svg class="icon"><use href="#i-chip"/></svg><span data-copy="weights">MassSpecGym 权重</span></span>
     </footer>
   </div>
 
-  <dialog id="historyDialog">
-    <header><h2>历史记录</h2><button type="button" class="glass-button close" id="closeHistory" aria-label="关闭历史记录"><svg class="icon"><use href="#i-x"/></svg></button></header>
+  <dialog id="historyDialog" aria-labelledby="historyDialogTitle">
+    <header><h2 id="historyDialogTitle" data-copy="history">历史记录</h2><button type="button" class="glass-button close" id="closeHistory" aria-label="关闭历史记录" data-aria-label-key="closeHistory"><svg class="icon"><use href="#i-x"/></svg></button></header>
     <div id="historyList"></div>
   </dialog>
   <dialog id="moleculeDialog" aria-labelledby="moleculeDialogTitle">
-    <header><h2 id="moleculeDialogTitle">分子结构</h2><button type="button" class="glass-button close" id="closeMolecule" aria-label="关闭分子结构"><svg class="icon"><use href="#i-x"/></svg></button></header>
-    <div class="enlarged-structure"><img id="largeMolecule" alt="放大的分子结构"><span id="largeFormula"></span></div>
+    <header><h2 id="moleculeDialogTitle" data-copy="structure">分子结构</h2><button type="button" class="glass-button close" id="closeMolecule" aria-label="关闭分子结构" data-aria-label-key="closeStructure"><svg class="icon"><use href="#i-x"/></svg></button></header>
+    <div class="enlarged-structure"><img id="largeMolecule" alt="放大的分子结构" data-alt-key="enlarged"><span id="largeFormula"></span></div>
   </dialog>
 </body>
 </html>

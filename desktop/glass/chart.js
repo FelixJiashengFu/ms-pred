@@ -6,6 +6,7 @@
   const AMBER = "#b85823";
   const INK = "#364e63";
   const NUMERALS = '"Segoe UI", "Microsoft YaHei UI", sans-serif';
+  const t = window.WorkbenchText.text;
   const pad = (value, low, high) => Math.max(low, Math.min(high, value));
 
   function node(tag, attrs, content) {
@@ -38,7 +39,7 @@
       this.element = element;
       this.svg = node("svg", {
         width: "100%", height: "100%", role: "img", tabindex: 0,
-        "font-family": NUMERALS, "aria-label": "MS/MS 质谱。可用左右方向键浏览峰位。",
+        "font-family": NUMERALS, "aria-label": t("chartAria"),
       });
       this.svg.style.cssText = "display:block;width:100%;height:100%;font-variant-numeric:tabular-nums;outline-offset:-2px";
       element.replaceChildren(this.svg);
@@ -71,6 +72,7 @@
     }
 
     draw() {
+      this.svg.setAttribute("aria-label", t("chartAria"));
       const width = this.element.clientWidth;
       const height = this.element.clientHeight;
       if (width < 100 || height < 100) return;
@@ -83,7 +85,7 @@
       const predicted = this.result?.peaks || [];
       const measured = this.showReference ? this.result?.reference || [] : [];
       if (!predicted.length) {
-        text(this.svg, width / 2, height / 2, "等待预测结果", { "text-anchor": "middle" });
+        text(this.svg, width / 2, height / 2, t("waitingResult"), { "text-anchor": "middle" });
         return;
       }
       const left = width < 450 ? 43 : 53;
@@ -99,7 +101,7 @@
       const limit = Math.ceil(maxMz * 1.02 / interval) * interval;
       const xAt = mass => left + (right - left) * mass / limit;
 
-      text(this.svg, left - 4, 17, "相对强度 (%)", { "font-weight": 600 });
+      text(this.svg, left - 4, 17, t("intensityPercent"), { "font-weight": 600 });
       text(this.svg, right + 3, height - 3, "m/z", { "text-anchor": "end", "font-weight": 600 });
       const yTicks = measured.length ? [-100, -50, 0, 50, 100] : [0, 25, 50, 75, 100];
       for (const value of yTicks) {
@@ -207,15 +209,15 @@
     showHover(peak) {
       this.clearHover();
       this.hovered = peak;
-      const w = 166, h = 54;
+      const w = window.WorkbenchText.language === "en" ? 196 : 166, h = 54;
       const x = pad(peak.x + w + 15 < this.width ? peak.x + 10 : peak.x - w - 10, 2, this.width - w - 2);
       const y = pad(peak.y - h / 2, 2, this.height - h - 2);
       line(this.overlay, peak.x, this.baseline, peak.x, peak.y, peak.color, 3);
       this.overlay.append(node("circle", { cx: peak.x, cy: peak.y, r: 4, fill: peak.color, stroke: "#fff", "stroke-width": 2 }));
       this.overlay.append(node("rect", { x, y, width: w, height: h, rx: 10, fill: "#183344", "fill-opacity": 0.97 }));
-      text(this.overlay, x + 12, y + 21, `${peak.sign > 0 ? "预测" : "实测"}  ${peak.mass.toFixed(5)} m/z`,
+      text(this.overlay, x + 12, y + 21, `${t(peak.sign > 0 ? "peakKind" : "measuredKind")}  ${peak.mass.toFixed(5)} m/z`,
            { fill: "#fff", "font-weight": 650 });
-      text(this.overlay, x + 12, y + 42, `相对强度  ${peak.intensity.toFixed(2)}%`, { fill: "#e3eff8" });
+      text(this.overlay, x + 12, y + 42, `${t("relative")}  ${peak.intensity.toFixed(2)}%`, { fill: "#e3eff8" });
     }
   }
 

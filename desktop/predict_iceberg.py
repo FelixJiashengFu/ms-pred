@@ -35,7 +35,7 @@ def read_reference(path):
     return normalize(peaks), attribution
 
 
-def plot_spectrum(path, name, adduct, energy, precursor, peaks, reference):
+def plot_spectrum(path, name, adduct, energy, precursor, peaks, reference, language="en"):
     import matplotlib.pyplot as plt
     from matplotlib.ticker import FuncFormatter
 
@@ -49,7 +49,7 @@ def plot_spectrum(path, name, adduct, energy, precursor, peaks, reference):
     ax.grid(axis="y", alpha=0.15)
     ax.set_axisbelow(True)
     ax.set_xlabel("m/z")
-    ax.set_ylabel("Relative intensity (%)")
+    ax.set_ylabel("相对强度 (%)" if language == "zh" else "Relative intensity (%)")
     ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{abs(value):g}"))
 
     def draw(spectrum, sign, color, label):
@@ -62,11 +62,13 @@ def plot_spectrum(path, name, adduct, energy, precursor, peaks, reference):
                         xytext=(0, 5 * sign), textcoords="offset points", ha="center",
                         va="bottom" if sign > 0 else "top", color=color, fontsize=8)
 
-    draw(peaks, 1, "#08668d", "ICEBERG 2.0 prediction · MassSpecGym weights")
+    predicted = "ICEBERG 2.0 预测谱 · MassSpecGym 权重" if language == "zh" else "ICEBERG 2.0 prediction · MassSpecGym weights"
+    draw(peaks, 1, "#08668d", predicted)
     ax.set_ylim(0, 130)
     if reference:
         measured, attribution = reference
-        draw(measured, -1, "#ab4b21", "MassBank measurement · BML00705")
+        label = "MassBank 实测谱 · BML00705" if language == "zh" else "MassBank measurement · BML00705"
+        draw(measured, -1, "#ab4b21", label)
         ax.set_ylim(-130, 130)
         fig.supxlabel(attribution, fontsize=8, color="#4a5661")
     ax.set_xlim(left=max(0, min(peaks[0][0], reference[0][0][0] if reference else precursor) - 10),

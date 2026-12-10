@@ -2,26 +2,44 @@
 
 (() => {
   const get = (id) => document.getElementById(id);
+  const i18n = window.WorkbenchText;
+  const t = i18n.text;
   const tabs = [...document.querySelectorAll("[data-tab]")];
   const panes = [...document.querySelectorAll("[data-pane]")];
   const plot = new SpectrumPlot(get("chart"));
   const editIds = ["name", "smiles", "energy", "adduct", "instrument", "preset"];
   const run = get("run");
-  const runCaption = [...run.childNodes].find(node => node.nodeType === Node.TEXT_NODE);
-  const names = {Caffeine: "咖啡因", Aspirin: "阿司匹林"};
+  const runCaption = get("runCaption");
   let api, presets, current, busy = false, cancelling = false, connecting = false;
   let previewVersion = 0, previewTimer, started = 0;
+  let formulaMessage, seenHistory = [], statusEntry = {key: "loading"};
+  const logEntries = [];
 
-  function status(text) { get("status").textContent = text; }
-  function appendLog(text) {
+  function moleculeName(name) {
+    if (name === "Caffeine") return t("caffeine");
+    if (name === "Aspirin") return t("aspirin");
+    return name;
+  }
+  function message(entry) {
+    if (entry.raw !== undefined) return i18n.diagnostic(entry.raw);
+    const values = {...entry.values};
+    if (values.name) values.name = moleculeName(values.name);
+    return t(entry.key, values);
+  }
+  function status(key, values) {
+    statusEntry = {key, values};
+    get("status").textContent = message(statusEntry);
+  }
+  function appendLog(entry) {
+    logEntries.push(entry);
     const log = get("log");
-    log.textContent += (log.textContent ? "\n" : "") + text;
+    log.textContent += (log.textContent ? "\n" : "") + message(entry);
     log.scrollTop = log.scrollHeight;
   }
   function issue(error) {
-    const message = error?.message || String(error);
-    status(message);
-    appendLog(message);
+    statusEntry = {raw: error?.message || String(error)};
+    get("status").textContent = message(statusEntry);
+    appendLog(statusEntry);
   }
   function selectTab(target) {
     for (const tab of tabs) tab.setAttribute("aria-selected", String(tab.dataset.tab === target));
@@ -33,15 +51,19 @@
     const show = get("reference").checked && current.reference.length > 0;
     plot.setResult(current, show);
     get("attribution").textContent = show
-      ? "实测谱  ·  MassBank BML00705  ·  Cuthbertson, Johnson & Lange  ·  CC BY-SA" : "";
+      ? t("reference") + "  ·  MassBank BML00705  ·  Cuthbertson, Johnson & Lange  ·  CC BY-SA" : "";
+  }
+  function resultHeading(result) {
+    const name = moleculeName(result.name);
+    get("resultName").textContent = name;
+    get("resultMeta").textContent = [
+      name !== result.name && result.name, result.adduct, result.instrument, result.energy + " eV",
+    ].filter(Boolean).join("   ·   ");
   }
   function display(result) {
     current = result;
     const ranked = [...result.peaks].sort((a, b) => b[1] - a[1]);
-    get("resultName").textContent = names[result.name] || result.name;
-    get("resultMeta").textContent = [
-      names[result.name] && result.name, result.adduct, result.instrument, result.energy + " eV",
-    ].filter(Boolean).join("   ·   ");
+    resultHeading(result);
     get("precursor").textContent = Number(result.precursor).toFixed(5);
     get("basepeak").textContent = ranked[0][0].toFixed(5);
     get("count").textContent = ranked.length.toLocaleString();
@@ -72,6 +94,7 @@
     get("molecule").hidden = !p.valid;
     get("zoomMolecule").disabled = !p.valid;
     if (p.valid) {
+      formulaMessage = null;
       get("molecule").src = p.image;
       get("largeMolecule").src = p.image;
       get("largeFormula").textContent = p.formula;
@@ -87,7 +110,8 @@
     } else {
       get("molecule").removeAttribute("src");
       get("largeMolecule").removeAttribute("src");
-      get("formula").textContent = smiles ? "无法解析结构" : "等待分子结构";
+      formulaMessage = smiles ? "invalidStructure" : "waitingStructure";
+      get("formula").textContent = t(formulaMessage);
     }
     get("molmass").textContent = p.valid ? p.mass + " Da" : "";
     return p.valid;
@@ -96,23 +120,23 @@
     for (const id of [...editIds, "history", "export"]) get(id).disabled = busy || !api;
     run.disabled = !api || cancelling;
     run.dataset.running = String(busy);
-    runCaption.textContent = cancelling ? "正在取消…" : busy ? "取消预测" : "运行预测";
+    runCaption.textContent = t(cancelling ? "cancelling" : busy ? "cancel" : "run");
   }
   async function updateJob() {
     try {
       const state = await api.poll();
-      (state.logs || []).forEach(appendLog);
+      (state.logs || []).forEach(raw => appendLog({raw}));
       if (state.result) {
         display(state.result);
-        status("预测完成  ·  " + state.result.name + "  ·  已保存");
+        status("done", {name: state.result.name});
       } else if (state.error) {
         issue(state.error);
         selectTab("log");
       } else if (state.cancelled) {
-        status("预测已取消");
-        appendLog("预测已取消");
+        status("cancelled");
+        appendLog({key: "cancelled"});
       } else if (state.running) {
-        status(cancelling ? "正在取消…" : "本地 CPU 正在预测  ·  " + Math.floor((Date.now() - started) / 1000) + " 秒");
+        status(cancelling ? "cancelling" : "running", {seconds: Math.floor((Date.now() - started) / 1000)});
       }
       if (state.running) { setTimeout(updateJob, 250); return; }
     } catch (error) { issue(error); }
@@ -133,37 +157,42 @@
     if (!Number.isFinite(config.energy) || config.energy <= 0) {
       get("energy").setAttribute("aria-invalid", "true");
       get("energy").focus();
-      status("请输入大于零的碰撞能量 (eV)");
+      status("invalidEnergy");
       return;
     }
     run.disabled = true;
     try {
       if (!await preview()) {
         get("smiles").focus();
-        status("请填写一个有效的中性分子 SMILES");
+        status("invalidSmiles");
         return;
       }
       const response = await api.start(config);
-      if (!response.ok) throw Error(response.error || "预测启动失败");
+      if (!response.ok) throw Error(response.error || t("startFailed"));
       started = Date.now();
       busy = true;
-      appendLog(new Date().toLocaleTimeString() + "   " + config.name + "  ·  " + config.energy + " eV");
+      appendLog({raw: new Date().toLocaleTimeString() + "   " + config.name + "  ·  " + config.energy + " eV"});
       selectTab("log");
-      status("正在启动本地模型…");
+      status("starting");
       setTimeout(updateJob, 50);
     } finally { refreshControls(); }
   }
-  async function showHistory() {
-    const choices = await api.history();
+  function renderHistory() {
     const list = get("historyList");
     list.replaceChildren();
-    for (const choice of choices) {
+    for (const choice of seenHistory) {
       const option = document.createElement("button");
       option.type = "button";
-      option.textContent = (names[choice.name] || choice.name) + "   ·   " + choice.label;
+      option.textContent = choice.id === "sample"
+        ? [t("caffeine"), t("sample"), presets.caffeine.adduct, presets.caffeine.energy + " eV"].join("   ·   ")
+        : moleculeName(choice.name) + "   ·   " + choice.label;
       option.onclick = () => restore(choice.id).catch(issue);
       list.appendChild(option);
     }
+  }
+  async function showHistory() {
+    seenHistory = await api.history();
+    renderHistory();
     get("historyDialog").showModal();
   }
   async function restore(id) {
@@ -172,7 +201,7 @@
     display(result);
     if (result.smiles) await inputs(result);
     get("historyDialog").close();
-    status("已载入  ·  " + result.name);
+    status("restored", {name: result.name});
   }
   async function exportFile() {
     const select = get("export");
@@ -184,9 +213,28 @@
       const response = await api.export_file(format);
       if (response.error) throw Error(response.error);
       if (response.ok && !response.cancelled) {
-        status(format === "folder" ? "已打开结果文件夹" : "已导出 " + format.toUpperCase() + " 文件");
+        status(format === "folder" ? "folderOpened" : "exported", {format: format.toUpperCase()});
       }
     } finally { select.disabled = busy; }
+  }
+  function applyLanguage(language) {
+    get("language").value = i18n.apply(language);
+    get("status").textContent = message(statusEntry);
+    get("log").textContent = logEntries.map(message).join("\n");
+    if (formulaMessage) get("formula").textContent = t(formulaMessage);
+    if (current) resultHeading(current);
+    if (get("historyDialog").open) renderHistory();
+    runCaption.textContent = t(cancelling ? "cancelling" : busy ? "cancel" : "run");
+    draw();
+  }
+  async function changeLanguage() {
+    const control = get("language");
+    control.disabled = true;
+    applyLanguage(control.value);
+    try {
+      const response = await api.set_language(i18n.language);
+      if (!response.ok) throw Error(response.error || t("preferenceFailed"));
+    } finally { control.disabled = false; }
   }
   async function connect() {
     if (connecting || !window.pywebview?.api) return;
@@ -194,13 +242,16 @@
     try {
       const bridge = window.pywebview.api;
       const init = await bridge.bootstrap();
-      if (!init.sample || !init.presets) throw Error(init.error || "无法载入示例与模型参数");
+      applyLanguage(init.language);
+      if (!init.sample || !init.presets) throw Error(init.error || t("sampleFailed"));
       api = bridge;
       presets = init.presets;
       await inputs(presets.caffeine);
       display(init.sample);
-      status("已载入咖啡因示例谱");
-      appendLog("已载入咖啡因示例谱  ·  本地 CPU");
+      status("sampleLoaded");
+      appendLog({key: "sampleLog"});
+      get("language").disabled = false;
+      get("openTheory").disabled = false;
       refreshControls();
     } catch (error) { issue(error); }
   }
@@ -218,7 +269,7 @@
     event.target.value = "";
     if (presets?.[id]) {
       inputs(presets[id]).catch(issue);
-      status("已载入" + names[presets[id].name] + "参数");
+      status("presetLoaded", {name: presets[id].name});
     }
   };
   get("smiles").oninput = () => {
@@ -234,10 +285,18 @@
     }
   });
   get("history").onclick = () => showHistory().catch(issue);
+  get("language").onchange = () => changeLanguage().catch(issue);
+  get("openTheory").onclick = async () => {
+    try {
+      const response = await api.open_theory(i18n.language);
+      if (!response.ok) throw Error(response.error || t("guideFailed"));
+    } catch (error) { issue(error); }
+  };
   get("closeHistory").onclick = () => get("historyDialog").close();
   get("zoomMolecule").onclick = () => get("moleculeDialog").showModal();
   get("closeMolecule").onclick = () => get("moleculeDialog").close();
   get("export").onchange = () => exportFile().catch(issue);
+  applyLanguage("zh");
   refreshControls();
   window.addEventListener("pywebviewready", connect);
   connect();
