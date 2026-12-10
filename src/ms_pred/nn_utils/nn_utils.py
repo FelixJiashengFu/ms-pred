@@ -821,6 +821,8 @@ def random_walk_pe(g, k, eweight_name=None):
     M = g.num_edges()  # number of edges
 
     row, col = g.edges()
+    # PyTorch scatter uses int64 indices, including for DGL graphs with int32 IDs.
+    row, col = row.long(), col.long()
 
     if eweight_name is None:
         value = torch.ones(M, device=device)

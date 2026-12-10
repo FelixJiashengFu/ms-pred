@@ -1,0 +1,296 @@
+"""ICEBERG desktop window and local bridge for the WebView2 workbench."""
+
+import base64
+import ctypes
+from ctypes import wintypes
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import threading
+
+from iceberg_panel_engine import (
+    CancelledError, PRESETS, read_result, run_prediction, sample_result,
+)
+from workbench_paths import DATA, DESKTOP, RUNS, SAMPLE
+
+
+EXPORTS = {"png": "spectrum-HD.png", "svg": "spectrum.svg",
+           "csv": "predicted-peaks.csv", "mgf": "predicted-spectrum.mgf"}
+
+
+def _render_chart(path, result):
+    import matplotlib
+    matplotlib.use("Agg")
+    from predict_iceberg import plot_spectrum
+
+    reference = None
+    if result["reference"]:
+        reference = (result["reference"], "MassBank BML00705 · Cuthbertson, Johnson & Lange · CC BY-SA")
+    with matplotlib.rc_context({"font.sans-serif": ["Microsoft YaHei", "DejaVu Sans"]}):
+        plot_spectrum(path, result["name"], result["adduct"], result["energy"],
+                      result["precursor"], result["peaks"], reference)
+
+
+def _wire(result):
+    return {**result, "path": str(result["path"])}
+
+
+class Bridge:
+    def __init__(self):
+        self._window = None
+        self._lock = threading.RLock()
+        self._render_lock = threading.Lock()
+        self._worker = None
+        self._cancel = threading.Event()
+        self._closing = False
+        self._current = None
+        self._logs = []
+        self._completed = None
+        self._error = None
+        self._cancelled = False
+
+    def bootstrap(self):
+        with self._lock:
+            if self._current is None:
+                self._current = sample_result()
+            return {"presets": PRESETS, "sample": _wire(self._current)}
+
+    def preview(self, smiles):
+        from rdkit import Chem, rdBase
+        from rdkit.Chem import Descriptors, rdMolDescriptors
+        from rdkit.Chem.Draw import rdMolDraw2D
+
+        invalid = {"valid": False, "image": "", "formula": "", "mass": ""}
+        if not isinstance(smiles, str) or not smiles.strip():
+            return {**invalid, "error": "输入 SMILES 后显示分子结构"}
+        try:
+            parser = Chem.SmilesParserParams()
+            parser.parseName = False
+            with rdBase.BlockLogs():
+                mol = Chem.MolFromSmiles(smiles.strip(), parser)
+            if (mol is None or not mol.GetNumAtoms() or Chem.GetFormalCharge(mol)
+                    or len(Chem.GetMolFrags(mol)) != 1):
+                return {**invalid, "error": "请输入单个中性分子的有效 SMILES"}
+            # Generate paths from the molecular graph without carrying user-supplied
+            # CXSMILES labels, properties or XML content into the vector drawing.
+            graph = Chem.MolFromSmiles(Chem.MolToSmiles(mol))
+            drawer = rdMolDraw2D.MolDraw2DSVG(228, 136)
+            options = drawer.drawOptions()
+            options.clearBackground = False
+            options.bondLineWidth = 2.15
+            options.baseFontSize = 0.72
+            options.padding = 0.045
+            rdMolDraw2D.PrepareAndDrawMolecule(drawer, graph)
+            drawer.FinishDrawing()
+            image = base64.b64encode(drawer.GetDrawingText().encode("utf-8")).decode("ascii")
+            return {"valid": True, "image": "data:image/svg+xml;base64," + image,
+                    "formula": rdMolDescriptors.CalcMolFormula(mol),
+                    "mass": f"{Descriptors.ExactMolWt(mol):.5f}"}
+        except (ValueError, RuntimeError):
+            return {**invalid, "error": "无法生成此分子的结构预览"}
+
+    def start(self, config):
+        with self._lock:
+            if self._closing or self._worker or self._completed or self._error or self._cancelled:
+                return {"ok": False, "error": "请等待当前任务结束"}
+            if not isinstance(config, dict):
+                return {"ok": False, "error": "缺少预测参数"}
+            self._cancel = threading.Event()
+            self._logs.clear()
+            self._worker = threading.Thread(target=self._run, args=(dict(config), self._cancel),
+                                            name="iceberg-prediction")
+            self._worker.start()
+            return {"ok": True}
+
+    def _run(self, config, event):
+        result = error = None
+        cancelled = False
+        try:
+            result = run_prediction(config, self._append_log, event)
+        except CancelledError:
+            cancelled = True
+        except Exception as exc:
+            error = str(exc)
+        with self._lock:
+            if result is not None:
+                self._current = result
+                self._completed = _wire(result)
+            self._error = error
+            self._cancelled = cancelled
+            self._worker = None
+
+    def _append_log(self, message):
+        with self._lock:
+            self._logs.append(str(message))
+
+    def cancel(self):
+        with self._lock:
+            self._cancel.set()
+        return {"ok": True}
+
+    def poll(self):
+        with self._lock:
+            state = {"running": self._worker is not None, "logs": self._logs,
+                     "result": self._completed, "error": self._error, "cancelled": self._cancelled}
+            self._logs = []
+            self._completed = self._error = None
+            self._cancelled = False
+        return state
+
+    def history(self):
+        entries = []
+        for metadata in sorted(RUNS.glob("*/run.json"), reverse=True):
+            try:
+                if metadata.resolve().parent.parent != RUNS.resolve():
+                    continue
+                record = json.loads(metadata.read_text(encoding="utf-8"))
+                stamp = datetime.fromtimestamp(metadata.stat().st_mtime).strftime("%m-%d %H:%M")
+                entries.append({"id": metadata.parent.name, "name": record["name"],
+                                "label": f"{stamp}  ·  {record['adduct']}  ·  {record['energy']:g} eV"})
+            except (OSError, ValueError, TypeError, KeyError):
+                continue
+        entries.append({"id": "sample", "name": "咖啡因", "label": "初始示例  ·  [M+H]+  ·  20 eV"})
+        return entries
+
+    def restore(self, id):
+        if id == "sample":
+            path = SAMPLE
+        else:
+            known = {entry["id"] for entry in self.history()}
+            if id not in known:
+                raise ValueError("历史记录已不存在")
+            path = RUNS / id
+        with self._lock:
+            if self._worker or self._completed:
+                raise ValueError("请等待当前预测结束")
+            self._current = read_result(path)
+            return _wire(self._current)
+
+    def _pick_destination(self, directory, kind):
+        import webview
+        from System import Action
+
+        selected = None
+
+        def show_dialog():
+            nonlocal selected
+            selected = self._window.create_file_dialog(
+                webview.FileDialog.SAVE, directory=str(directory), save_filename=EXPORTS[kind],
+                file_types=(f"{kind.upper()} (*.{kind})",),
+            )
+
+        # The JS bridge executes on a worker. WinForms owns the file picker on its STA thread.
+        if self._window.native.InvokeRequired:
+            self._window.native.Invoke(Action(show_dialog))
+        else:
+            show_dialog()
+        return selected
+
+    def export_file(self, kind):
+
+        with self._lock:
+            if self._current is None:
+                return {"ok": False, "error": "尚无可导出的预测结果"}
+            result = self._current
+            directory = result["path"]
+        try:
+            if kind == "folder":
+                os.startfile(str(directory))
+                return {"ok": True}
+            if kind not in EXPORTS:
+                return {"ok": False, "error": "请选择 PNG、SVG、CSV 或 MGF 格式"}
+            filename = EXPORTS[kind]
+            initial_directory = DATA if directory == SAMPLE else directory.parent
+            initial_directory.mkdir(parents=True, exist_ok=True)
+            selected = self._pick_destination(initial_directory, kind)
+            if not selected:
+                return {"ok": False, "cancelled": True}
+            destination = Path(selected if isinstance(selected, str) else selected[0])
+            if kind in ("csv", "mgf") and (directory / filename).resolve() == destination.resolve():
+                return {"ok": True, "path": str(destination)}
+            if kind in ("png", "svg") and destination.resolve() == (directory / "spectrum.png").resolve():
+                return {"ok": False, "error": "请为高清导出选择新文件名，以保留原始谱图"}
+            with tempfile.NamedTemporaryFile(dir=destination.parent, suffix="." + kind, delete=False) as tmp:
+                staging = Path(tmp.name)
+            try:
+                if kind in ("png", "svg"):
+                    with self._render_lock:
+                        _render_chart(staging, result)
+                else:
+                    source = directory / filename
+                    shutil.copyfile(source, staging)
+                staging.replace(destination)
+            finally:
+                staging.unlink(missing_ok=True)
+            return {"ok": True, "path": str(destination)}
+        except (OSError, ValueError, RuntimeError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def _shutdown(self):
+        with self._lock:
+            self._closing = True
+            self._cancel.set()
+            worker = self._worker
+        if worker:
+            worker.join()
+
+
+def _window_size():
+    user32 = ctypes.windll.user32
+    work_area = wintypes.RECT()
+    if user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(work_area), 0):
+        scale = user32.GetDpiForSystem() / 96
+        return (min(1450, int((work_area.right - work_area.left) / scale) - 24),
+                min(940, int((work_area.bottom - work_area.top) / scale) - 24))
+    return 1250, 800
+
+
+def main():
+    user32 = ctypes.windll.user32
+    user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # Per-monitor V2
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ICEBERG.MSMS.Workbench")
+    import webview
+
+    page = DESKTOP / "glass" / "index.html"
+    if not page.is_file():
+        raise FileNotFoundError(page)
+    bridge = Bridge()
+    width, height = _window_size()
+    webview.settings["ALLOW_FILE_URLS"] = False
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+    window = webview.create_window(
+        "ICEBERG 2.0  ·  分子质谱工作台", page.as_uri(), js_api=bridge,
+        width=width, height=height, min_size=(min(740, width), min(500, height)),
+        text_select=True, zoomable=True, background_color="#e4f0fc",
+    )
+    bridge._window = window
+    def restrict_navigation():
+        from System import Uri
+
+        def on_navigation(sender, event):
+            # Only the packaged application page may reach the Python bridge.
+            event.Cancel = True
+            uri = Uri(event.Uri)
+            if uri.IsFile and not uri.IsUnc:
+                event.Cancel = Path(str(uri.LocalPath)).resolve() != page
+
+        window.native.webview.NavigationStarting += on_navigation
+
+    window.events.before_show += restrict_navigation
+    window.events.closing += bridge._shutdown
+    try:
+        webview.start(gui="edgechromium", icon=str(DESKTOP / "iceberg-panel.ico"),
+                      http_server=False, private_mode=True)
+    finally:
+        bridge._shutdown()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        ctypes.windll.user32.MessageBoxW(None, str(exc), "ICEBERG 工作台启动失败", 0x10)
+        raise

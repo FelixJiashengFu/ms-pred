@@ -29,6 +29,10 @@ configs/debug/
 
 data_scripts/magma/gnps2015*
 *.png
+!/desktop/assets/workbench.png
+!/desktop/examples/caffeine/spectrum.png
+/models/iceberg-2.0/
+/.iceberg-tools/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

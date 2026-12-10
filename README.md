@@ -1,5 +1,15 @@
 #  Mass Spectrum Predictor
 
+## Windows desktop workbench for ICEBERG 2.0
+
+ICEBERG Workbench runs local CPU predictions from SMILES and displays the
+fragment spectrum alongside its peak table. The Chinese Windows interface
+includes a vector molecule viewer, run history and PNG, SVG, CSV and MGF export.
+
+[下载 Windows 工作台](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.0.0) · [安装与使用说明](desktop/README.md)
+
+![ICEBERG Workbench showing the caffeine spectrum](desktop/assets/workbench.png)
+
 [![ICEBERG-WebUI](iceberg_teaser.png)](http://iceberg-ms.mit.edu/)
 
 **Update 4/4/2026:** You can run ICEBERG structural elucidation easily at http://iceberg-ms.mit.edu/! By inputting the chemical formula and your experimental spectrum, the WebUI will rank it against all candidates from PubChem. No GPU is required.
