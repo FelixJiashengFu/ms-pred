@@ -4,6 +4,15 @@
 
 ![工作台展示咖啡因在 20 eV 下的预测谱与 MassBank 实测谱](assets/workbench.png)
 
+## 跟着一个峰理解模型
+
+咖啡因在 20 eV 下的预测基峰为 **m/z 138.06619**。点开下面任一页，可以从自己感兴趣的环节开始。
+
+1. [从中性分子到带电碎片](theory/PHYSICS-CHEMISTRY.md)　用同位素质量计算前体，理解碰撞能量、碎裂和仪器读数。
+2. [从分子图到预测强度](theory/MODEL.md)　跟踪生成器和强度模型的输入、计算和输出。
+3. [查看基峰的实际推断记录](theory/TRACE.md)　把同一预测峰追溯到模型保留的原子子图。
+4. [用原始文件复算咖啡因](theory/CAFFEINE.md)　逐行比对实测峰，计算 ppm 误差，检验改变匹配容差会发生什么。
+
 ## 安装和启动
 
 1. 下载完整的工作台发布包并解压到可写目录，保留根目录下的 `src` 和 `desktop`。也可以下载这个分支的源码 ZIP。[发布包](https://github.com/FelixJiashengFu/ms-pred/releases) · [工作台分支 ZIP](https://github.com/FelixJiashengFu/ms-pred/archive/refs/heads/iceberg-2.0-workbench.zip)

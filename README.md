@@ -10,6 +10,19 @@ includes a vector molecule viewer, run history and PNG, SVG, CSV and MGF export.
 
 ![ICEBERG Workbench showing the caffeine spectrum](desktop/assets/workbench.png)
 
+### 一个质谱峰是怎样算出来的？
+
+以咖啡因为例，分子式 $\mathrm{C_8H_{10}N_4O_2}$ 给出中性单同位素质量 $194.080376$ u。加一个质子后，单电荷前体的 $m/z$ 为 $195.087652$。给定 QTOF、20 eV，ICEBERG 生成一组候选碎片，再估计各个质量通道的强度。最强预测峰在 **138.06619**，同条件 MassBank 实测基峰在 **138.0657**，相差 **+3.55 ppm**。这个差值衡量峰位的吻合程度；碎片的结构归属还要结合其他证据。
+
+| 想弄清的问题 | 可以看到什么 |
+| --- | --- |
+| 为什么离子有这个质量，又怎样被仪器测到？ | [从电喷雾、碰撞活化到 QTOF 与 Orbitrap 的读数](desktop/theory/PHYSICS-CHEMISTRY.md) |
+| 神经网络从分子结构学到了什么？ | [从分子图、断裂位点和氢迁移到相对强度的数学推导](desktop/theory/MODEL.md) |
+| 预测基峰究竟由哪些候选碎片贡献？ | [查看一次实际模型运行的中间结果](desktop/theory/TRACE.md) |
+| 怎样自己检验预测与实测有多接近？ | [咖啡因逐峰对照、质量误差、覆盖率、余弦相似度与复算脚本](desktop/theory/CAFFEINE.md) |
+
+论文中的未知物鉴定还需要候选结构集。对每个候选结构预测一张谱，再按与同一张实测谱的相似度排序。桌面工作台提供的是其中的单结构预测步骤。在论文的 NIST’20 质子化分子检索评估中，正确结构排名第一的比例为 40%，进入前十的比例为 92%。这两个比例统计的是许多查询的排名表现。评价咖啡因这一次结果，仍要看它的谱峰证据和备选结构。[原始论文](https://www.nature.com/articles/s41592-026-03376-4) · [咖啡因实测记录](desktop/examples/caffeine/massbank-BML00705.txt)
+
 [![ICEBERG-WebUI](iceberg_teaser.png)](http://iceberg-ms.mit.edu/)
 
 **Update 4/4/2026:** You can run ICEBERG structural elucidation easily at http://iceberg-ms.mit.edu/! By inputting the chemical formula and your experimental spectrum, the WebUI will rank it against all candidates from PubChem. No GPU is required.
