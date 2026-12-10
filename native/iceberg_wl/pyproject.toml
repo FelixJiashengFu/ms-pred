@@ -1,0 +1,13 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "ms-pred-wl"
+requires-python = ">=3.8"
+dynamic = ["version"]
+description = "Optional native Weisfeiler–Lehman fragment hashing for ms-pred"
+license = { file = "LICENSE" }
+
+[tool.maturin]
+module-name = "ms_pred_wl"

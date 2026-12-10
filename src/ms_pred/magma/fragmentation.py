@@ -6,9 +6,15 @@ Fragment a molecule combinatorially by pulling atoms
 import numpy as np
 from collections import Counter, defaultdict
 from hashlib import blake2b
+from os import environ
 from typing import Tuple, List
 from rdkit import Chem
 from ms_pred import common
+
+try:
+    from ms_pred_wl import WlGraph as _RustWlGraph
+except ImportError:
+    _RustWlGraph = None
 
 
 TYPEW = {
@@ -244,20 +250,36 @@ class FragmentEngine(object):
             "max_add_hs": max_add,
         }
 
-    def wl_hash(
+    def __getstate__(self):
+        """Serialize the Python state used to rebuild the native graph."""
+        state = self.__dict__.copy()
+        state.pop("_rust_wl_graph", None)
+        return state
+
+    def wl_hash(self, template_fragment: int) -> str:
+        """Return the graph hash of the fragment selected by the atom bitmask."""
+        if (
+            _RustWlGraph is not None
+            and environ.get("MS_PRED_DISABLE_RUST") != "1"
+            and self.natoms <= 128
+            and type(template_fragment) is int
+            and template_fragment >= 0
+            and template_fragment.bit_length() <= self.natoms
+        ):
+            graph = getattr(self, "_rust_wl_graph", None)
+            if graph is None:
+                graph = _RustWlGraph(
+                    self.atom_symbols, self.bonded_atoms, self.bonded_types
+                )
+                self._rust_wl_graph = graph
+            return graph.wl_hash(template_fragment)
+        return self._wl_hash_python(template_fragment)
+
+    def _wl_hash_python(
         self,
         template_fragment: int,
-    ) -> int:
-        """wl_hash.
-
-        Produces int hash of template fragment
-
-        Args:
-            template_fragment: Int defining template fragment
-
-        Return:
-            new_fragment
-        """
+    ) -> str:
+        """Compute the original Python fragment hash as a hexadecimal string."""
         # Step 1: Define initial hashes by symbol + num hydrogens + num bonds
         cur_hashes = [
             f"{i}_{j}_{len(k)}"

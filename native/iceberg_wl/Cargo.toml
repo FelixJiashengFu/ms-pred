@@ -1,0 +1,13 @@
+[package]
+name = "ms-pred-wl"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "ms_pred_wl"
+crate-type = ["cdylib"]
+
+[dependencies]
+blake2b_simd = "1"
+pyo3 = { version = "0.25", features = ["abi3-py38", "extension-module"] }

@@ -4,6 +4,55 @@
 
 **Update 4/4/2026:** You can run ICEBERG structural elucidation easily at http://iceberg-ms.mit.edu/! By inputting the chemical formula and your experimental spectrum, the WebUI will rank it against all candidates from PubChem. No GPU is required.
 
+## Optional Rust acceleration for ICEBERG 2.0
+
+This branch is based on upstream ICEBERG 2.0 commit
+[`74b5103`](https://github.com/coleygroup/ms-pred/commit/74b510345015d0df24da9797d26842488931b36c).
+The optional extension accelerates the CPU graph hash called by
+`FragmentEngine.wl_hash` while generating fragments. It reproduces the
+upstream 2.0 output byte for byte by deriving each present atom's new label
+from the original labels. The Python loop repeats that calculation without
+feeding the new labels into the next pass.
+
+With the upstream Python environment active and Rust/Cargo available, run
+the following command from the repository root.
+
+```sh
+python -m pip install ./native/iceberg_wl
+```
+
+The existing ICEBERG entry points use the extension when installed. The
+Python backend is used if the extension is absent, the molecule has more
+than 128 atoms, or the mask is outside the native input range. Set
+`MS_PRED_DISABLE_RUST=1` to force the Python backend.
+
+Run the parity tests and benchmark from the repository root. The test command
+requires `pytest` in the active Python environment.
+
+```sh
+PYTHONPATH=src python -m pytest -q tests/test_rust_wl.py
+PYTHONHASHSEED=0 PYTHONPATH=src OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python benchmarks/benchmark_rust_wl.py --depth 3 --repeats 7
+```
+
+The benchmark uses a fixed, atom-count-stratified sample of real MassSpecGym
+structures already shipped in this repository. It verifies hash strings and
+fragment graph records against the Python backend for every run. Hash timings
+reuse prepared molecule graphs and replay fragment masks observed in Python.
+Fragment graph timings include RDKit preprocessing, graph initialization and
+fragment generation. Both workloads exclude neural-network inference, spectral
+ranking and model loading.
+
+On one AMD EPYC 9V74 CPU thread with CPython 3.8.20 and RDKit 2022.09.5,
+seven interleaved trials on 12 structures (9–28 atoms) at depth three gave
+the following median wall-clock times. Each trial covered 27,288 hash calls
+and 5,371 fragment graph nodes. These timings include the effect of skipping
+redundant work in the upstream hash loop.
+
+| Workload | Python | Rust enabled | Speedup |
+| --- | ---: | ---: | ---: |
+| Fragment hash replay | 1.725 s | 0.131 s | 13.12× |
+| Fragment graph generation | 2.187 s | 0.520 s | 4.21× |
+
 ------------
 
 This repository contains implementations for the following spectrum simulator models predicting molecular tandem mass spectra from molecules: 
