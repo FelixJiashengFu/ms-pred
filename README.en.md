@@ -2,7 +2,15 @@
 
 [中文](README.md) · **English**
 
-This fork contains molecular tandem mass spectrum predictors, including GLACIER and ICEBERG. Its ICEBERG 2.0 workbench branch provides a bilingual Windows interface, local CPU inference and a mathematical guide based on the public MassSpecGym checkpoints. [Windows release](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.1.0) · [Workbench and installation](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/README.en.md) · [Upstream model collection](https://github.com/coleygroup/ms-pred)
+This fork contains molecular tandem mass spectrum predictors, including GLACIER and ICEBERG. [Upstream model collection](https://github.com/coleygroup/ms-pred)
+
+## ICEBERG Workbench v1.2.0 · Windows x64
+
+[Download the workbench ZIP](https://github.com/FelixJiashengFu/ms-pred/releases/download/workbench-v1.2.0/ICEBERG-Workbench-v1.2.0-Windows-x64.zip) · [Release notes and SHA-256](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.2.0) · [Installation and usage](https://github.com/FelixJiashengFu/ms-pred/blob/workbench-v1.2.0/desktop/README.en.md)
+
+Import one measured spectrum, predict up to 100 structures or collision energy settings on the local CPU, and match peaks in Da or ppm. Inspect mass errors on the mirror plot and export rankings, peak tables and an MGF library. The bilingual workbench uses the public ICEBERG 2.0 MassSpecGym weights, downloaded separately during installation.
+
+Choose **Examples → Compare isomers**. All three candidates share a precursor mass and match eight of fourteen measured peaks. Select each name to see how peak intensities affect the ranking.
 
 ## From caffeine to a mass spectrum
 

@@ -2,6 +2,14 @@
 
 **中文** · [English](README.en.md)
 
+## ICEBERG Workbench v1.2.0 · Windows x64
+
+[下载工作台 ZIP](https://github.com/FelixJiashengFu/ms-pred/releases/download/workbench-v1.2.0/ICEBERG-Workbench-v1.2.0-Windows-x64.zip) · [版本说明与 SHA-256](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.2.0) · [安装与使用](https://github.com/FelixJiashengFu/ms-pred/blob/workbench-v1.2.0/desktop/README.md)
+
+导入一张实测谱，用本地 CPU 批量预测最多 100 个结构或碰撞能量条件。按 Da 或 ppm 逐峰匹配，在镜像谱上查看质量误差，导出排名、峰表和 MGF 谱库。工作台使用 ICEBERG 2.0 的公开 MassSpecGym 权重，首次安装需另行获取权重。
+
+安装后选择 **载入示例 → 同分异构体对比**。三个候选的前体质量相同，都匹配了 14 个实测峰中的 8 个。点击候选名称，查看峰强差异如何影响排名。
+
 ## ICEBERG 2.0 中文原理与推理示例
 
 咖啡因的分子式是 $\mathrm{C_8H_{10}N_4O_2}$。用各元素的单同位素质量求和，再加一个质子，就得到前体离子的 $m/z=195.087652$。在 QTOF、20 eV 下，ICEBERG 2.0 预测的最强碎片峰为 **138.06619**，MassBank 实测为 **138.0657**。两者相差 **+3.55 ppm**。工作台分支用这个例子，分别展示质量怎样算出、强度怎样预测，以及哪些结论需要实测数据支持。
@@ -17,7 +25,7 @@
 | [一次真实的模型推断](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/TRACE.md) | 追溯咖啡因基峰的来源，查看对同一峰有贡献的原子子图 |
 | [咖啡因逐峰复算](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/CAFFEINE.md) | 用随库数据复算 14 个实测峰的匹配、质量误差、强度覆盖与相似度 |
 
-完整推导沿着同一次前向计算展开，从条件编码、门控图网络和碎片搜索，到氢位移、峰强分配、训练目标与结构排序。每个章节都有对应的英文版。Windows 工作台右上角也可以切换语言，并可离线查阅公式。[中文数学推导](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/MODEL.md) · [English derivation](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/MODEL.en.md) · [下载双语工作台](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.1.0) · [中文使用指南](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/README.md)
+完整推导沿着同一次前向计算展开，从条件编码、门控图网络和碎片搜索，到氢位移、峰强分配、训练目标与结构排序。每个章节都有对应的英文版。Windows 工作台右上角也可以切换语言，并可离线查阅公式。[中文数学推导](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/MODEL.md) · [English derivation](https://github.com/FelixJiashengFu/ms-pred/blob/iceberg-2.0-workbench/desktop/theory/MODEL.en.md)
 
 **Update 7/7/2026:** 
 - Introducing ICEBERG 2.1! It has a substantial GPU speedup, and we provide pretrained NIST'23 model. Checkout to the [ICEBERG 2.0 branch](https://github.com/coleygroup/ms-pred/tree/iceberg_2.0) if you want to run the earlier 2.0 model.
