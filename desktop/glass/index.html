@@ -7,9 +7,11 @@
   <title data-copy="pageTitle">ICEBERG 2.0 · 分子质谱工作台</title>
   <link rel="stylesheet" href="vendor/liquid-glass.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="analysis.css">
   <script defer src="vendor/liquid-glass.js"></script>
   <script defer src="language.js"></script>
   <script defer src="chart.js"></script>
+  <script defer src="analysis.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -79,7 +81,7 @@
         <div class="section-line">
           <h2><svg class="icon"><use href="#i-structure"/></svg><span data-copy="moleculeInput">分子输入</span></h2>
           <div class="select-action compact">
-            <select id="preset" aria-label="载入示例" data-aria-label-key="examples"><option value="" data-copy="examples">载入示例</option><option value="caffeine" data-copy="caffeine">咖啡因</option><option value="aspirin" data-copy="aspirin">阿司匹林</option></select>
+            <select id="preset" aria-label="载入示例" data-aria-label-key="examples"><option value="" data-copy="examples">载入示例</option><option value="caffeine" data-copy="caffeine">咖啡因</option><option value="aspirin" data-copy="aspirin">阿司匹林</option><option value="isomers" data-copy="isomers"></option></select>
             <svg class="icon chevron"><use href="#i-chevron"/></svg>
           </div>
         </div>
@@ -101,9 +103,14 @@
             <div class="field"><label for="adduct" data-copy="adduct">离子形式</label><div class="select-field"><select id="adduct"><option value="[M+H]+">[M+H]+</option><option value="[M-H]-">[M-H]-</option></select><svg class="icon chevron"><use href="#i-chevron"/></svg></div></div>
             <div class="field"><label for="instrument" data-copy="instrument">仪器类型</label><div class="select-field"><select id="instrument"><option>QTOF</option><option>Orbitrap</option></select><svg class="icon chevron"><use href="#i-chevron"/></svg></div></div>
           </div>
-          <div class="field"><label for="energy" data-copy="energy">碰撞能量</label><div class="unit-field"><input id="energy" type="number" step="any" min="0" inputmode="decimal"><span aria-hidden="true">eV</span></div></div>
+          <div class="field">
+            <div class="section-line"><label for="energy" data-copy="energy">碰撞能量</label>
+              <button id="sweep" type="button" class="action-link" data-copy="sweep">多能量扫描</button></div>
+            <div class="unit-field"><input id="energy" type="text" autocomplete="off" placeholder="10, 20, 40" data-title-key="sweepTip"><span aria-hidden="true">eV</span></div>
+          </div>
         </div>
         <button id="run" class="run-button" type="button"><span id="runCaption">运行预测</span><svg class="icon"><use href="#i-arrow"/></svg></button>
+        <button id="batch" class="batch-action" type="button"><svg class="icon"><use href="#i-table"/></svg><span data-copy="batch">批量预测 CSV</span></button>
       </aside>
 
       <section class="results" aria-label="预测结果" data-aria-label-key="result">
@@ -116,7 +123,18 @@
             </div>
             <div class="select-action export">
               <svg class="icon leading"><use href="#i-export"/></svg>
-              <select id="export" aria-label="导出结果" data-aria-label-key="export"><option value="" data-copy="export">导出结果</option><option value="png" data-copy="png">高清 PNG</option><option value="svg" data-copy="svg">SVG 矢量图</option><option value="csv" data-copy="csv">CSV 峰表</option><option value="mgf" data-copy="mgf">MGF 质谱</option><option value="folder" data-copy="folder">打开结果文件夹</option></select>
+              <select id="export" aria-label="导出结果" data-aria-label-key="export">
+                <option value="" data-copy="export">导出结果</option>
+                <option value="png" data-copy="png">高清 PNG</option>
+                <option value="svg" data-copy="svg">SVG 矢量图</option>
+                <option value="csv" data-copy="csv">CSV 峰表</option>
+                <option value="mgf" data-copy="mgf">MGF 质谱</option>
+                <option value="matches" data-copy="matchesCSV"></option>
+                <option value="ranking" data-copy="ranking"></option>
+                <option value="report" data-copy="report"></option>
+                <option value="library" data-copy="library"></option>
+                <option value="folder" data-copy="folder">打开结果文件夹</option>
+              </select>
               <svg class="icon chevron"><use href="#i-chevron"/></svg>
             </div>
           </div>
@@ -130,10 +148,28 @@
           <div class="analysis-toolbar">
             <nav class="tabs" data-glass="pill" aria-label="结果视图" data-aria-label-key="views">
               <button type="button" data-tab="spectrum" aria-selected="true"><svg class="icon"><use href="#i-spectrum"/></svg><span data-copy="spectrum">谱图</span></button>
+              <button type="button" data-tab="matches" aria-selected="false"><span data-copy="matches"></span></button>
+              <button type="button" data-tab="series" aria-selected="false" hidden><span data-copy="series"></span><span id="seriesCount"></span></button>
               <button type="button" data-tab="peaks" aria-selected="false"><svg class="icon"><use href="#i-table"/></svg><span data-copy="peaks">峰表</span></button>
               <button type="button" data-tab="log" aria-selected="false"><svg class="icon"><use href="#i-log"/></svg><span data-copy="log">运行日志</span></button>
             </nav>
+            <button type="button" id="importSpectrum" class="glass-button"><svg class="icon"><use href="#i-export" transform="rotate(180 12 12)"/></svg><span data-copy="import"></span></button>
           </div>
+          <div id="quality" hidden>
+            <div class="metrics">
+              <span><span data-copy="cosine"></span> <b id="cosine"></b></span>
+              <span><span data-copy="pairs"></span> <b id="pairs"></b></span>
+              <span><span data-copy="coverage"></span> <b id="coverage"></b></span>
+              <span><span data-copy="median"></span> <b id="median"></b></span>
+            </div>
+            <form id="toleranceForm">
+              <label for="tolerance" data-copy="tolerance"></label>
+              <input id="tolerance" type="number" required step="any" min="0" value="0.01">
+              <select id="unit" data-aria-label-key="units"><option>Da</option><option>ppm</option></select>
+              <button id="applyTolerance" class="action-link" type="submit" data-copy="apply"></button>
+            </form>
+          </div>
+          <p id="mismatch" class="warning" hidden role="alert"></p>
           <div data-pane="spectrum" class="spectrum-pane">
             <div class="chart-toolbar">
               <span class="legend-item"><i></i><span data-copy="predicted">预测谱</span></span>
@@ -144,6 +180,30 @@
           </div>
           <div data-pane="peaks" class="peaks-pane" hidden>
             <table><thead><tr><th data-copy="rank">强度排名</th><th>m/z</th><th data-copy="intensityPercent">相对强度 (%)</th></tr></thead><tbody id="peaks"></tbody></table>
+          </div>
+          <div data-pane="matches" class="comparison-pane" hidden>
+            <div id="noMeasurement" hidden><p data-copy="noMeasurement"></p>
+              <button class="glass-button" type="button" id="addMeasurement" data-copy="import"></button></div>
+            <div id="matchDetails">
+              <div class="table-caption">
+                <p id="measurementInfo"></p>
+                <select id="matchFilter" data-aria-label-key="filter">
+                  <option value="all" data-copy="all"></option><option value="paired" data-copy="paired"></option><option value="unpaired" data-copy="unpaired"></option>
+                </select>
+              </div>
+              <div class="peaks-pane">
+                <table><thead><tr><th data-copy="measuredMz"></th><th data-copy="measuredI"></th><th data-copy="predictedMz"></th><th data-copy="predictedI"></th><th>Δ Da</th><th>Δ ppm</th></tr></thead><tbody id="matches"></tbody></table>
+                <button id="more" type="button" class="action-link" data-copy="more" hidden></button>
+              </div>
+              <p class="note" data-copy="matchHelp"></p>
+            </div>
+          </div>
+          <div data-pane="series" class="comparison-pane" hidden>
+            <p class="table-caption" id="seriesCaption"></p>
+            <div class="peaks-pane">
+              <table><thead><tr><th>#</th><th data-copy="name"></th><th>eV</th><th data-copy="basePeak"></th><th data-copy="cosine"></th><th data-copy="coverage"></th></tr></thead><tbody id="series"></tbody></table>
+            </div>
+            <p class="note" data-copy="rankingHelp"></p>
           </div>
           <div data-pane="log" class="log-pane" hidden><pre id="log" aria-live="polite"></pre></div>
         </section>
@@ -158,6 +218,22 @@
   <dialog id="historyDialog" aria-labelledby="historyDialogTitle">
     <header><h2 id="historyDialogTitle" data-copy="history">历史记录</h2><button type="button" class="glass-button close" id="closeHistory" aria-label="关闭历史记录" data-aria-label-key="closeHistory"><svg class="icon"><use href="#i-x"/></svg></button></header>
     <div id="historyList"></div>
+  </dialog>
+  <dialog id="dataDialog" aria-labelledby="dataTitle">
+    <header><h2 id="dataTitle"></h2><button type="button" class="glass-button close" id="closeData" data-aria-label-key="close"><svg class="icon"><use href="#i-x"/></svg></button></header>
+    <p id="dataHelp"></p>
+    <div class="file-row">
+      <input id="localFile" type="file" hidden>
+      <button type="button" class="glass-button" id="chooseFile" data-copy="choose"></button>
+      <span id="fileName"></span>
+    </div>
+    <div class="field"><label id="pasteLabel" for="dataText" data-copy="paste"></label><textarea id="dataText" spellcheck="false"></textarea></div>
+    <p id="dataError" class="warning" role="alert"></p>
+    <div class="data-actions">
+      <button id="exampleData" class="action-link" type="button"></button>
+      <button id="clearData" class="action-link" type="button" data-copy="clearData"></button>
+      <button id="submitData" class="run-button" type="button"></button>
+    </div>
   </dialog>
   <dialog id="moleculeDialog" aria-labelledby="moleculeDialogTitle">
     <header><h2 id="moleculeDialogTitle" data-copy="structure">分子结构</h2><button type="button" class="glass-button close" id="closeMolecule" aria-label="关闭分子结构" data-aria-label-key="closeStructure"><svg class="icon"><use href="#i-x"/></svg></button></header>

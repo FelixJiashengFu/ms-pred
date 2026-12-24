@@ -8,6 +8,7 @@ DESKTOP = Path(__file__).resolve().parent
 ROOT = DESKTOP.parent
 MODELS = ROOT / "models" / "iceberg-2.0"
 SAMPLE = DESKTOP / "examples" / "caffeine"
+ISOMERS = DESKTOP / "examples" / "isomers"
 REFERENCE = SAMPLE / "massbank-BML00705.txt"
 
 local_app_data = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")

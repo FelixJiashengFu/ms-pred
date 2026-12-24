@@ -1,0 +1,8 @@
+{
+  "name": "Isomer B",
+  "smiles": "Cn1c(=O)c2c(ncn2CC)[nH]c1=O",
+  "adduct": "[M+H]+",
+  "instrument": "QTOF",
+  "energy": 20.0,
+  "elapsed_seconds": 0.551
+}

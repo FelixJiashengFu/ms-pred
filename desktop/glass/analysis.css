@@ -1,0 +1,146 @@
+/* Extend the workbench's glass controls with compact scientific readouts. */
+body { min-width: 320px; }
+.analysis { container: analysis / inline-size; }
+.analysis-toolbar, .metrics, #quality, #toleranceForm, .data-actions, .file-row, .table-caption,
+.batch-action, .conditions .section-line { display: flex; align-items: center; }
+.analysis-toolbar { justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 18px 10px; }
+.tabs button { padding-inline: 11px; }
+#seriesCount { color: var(--blue); font: 600 12px var(--mono); }
+.action-link { font: inherit; font-weight: 600; padding: 3px 0; color: #006389; background: transparent; }
+.action-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.conditions .field:has(#energy) { display: flex; align-items: stretch; }
+.conditions .section-line { justify-content: space-between; }
+#sweep { font-size: 13px; }
+.batch-action { width: 100%; padding: 8px; justify-content: center; gap: 8px; color: #135674; font-size: 14px;
+  font-weight: 650; margin-top: 9px; border: 1px solid #9ec3d5; border-radius: 11px; background: #ffffff80; }
+.batch-action:hover { background: #fff; }
+#quality { justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 9px 15px; margin: 0 18px 6px;
+  background: #eaf4f7; border-block: 1px solid #d5e6ee; font-size: 13px; color: #38596c; }
+.metrics { flex: 1; gap: clamp(12px, 2.2cqw, 28px); flex-wrap: wrap; }
+.metrics > span { display: flex; flex-direction: column; gap: 3px; white-space: nowrap; }
+.metrics b { color: #0b4f69; font: 600 16px/1.2 var(--mono); }
+#toleranceForm { gap: 6px; font-weight: 550; }
+#tolerance, #unit, #matchFilter { color: var(--ink); padding: 6px 7px; font: 14px var(--mono); background: white;
+  border: 1px solid #aac4d1; border-radius: 7px; }
+#tolerance { width: 86px; }
+#tolerance::-webkit-inner-spin-button { appearance: none; }
+#matchFilter { font-family: inherit; }
+#applyTolerance { padding-inline: 4px; }
+#quality:has(#tolerance:focus-visible) { border-color: var(--blue); }
+.chart-toolbar { position: static; font-size: 13px; padding: 2px 20px 0; }
+#chart { min-height: 260px; height: auto; }
+#chart svg { position: absolute; inset: 0; }
+#attribution, .note, .table-caption { font-size: 13px; line-height: 1.45; color: #425d70; overflow-wrap: anywhere; }
+.note { margin: 8px 20px 14px; }
+.table-caption { margin: 5px 18px 10px; gap: 12px; justify-content: space-between; }
+#attribution { margin: 2px 20px 10px; font-size: 12px; }
+.comparison-pane .peaks-pane { margin-block: 0; min-height: 0; max-height: max(220px, calc(100dvh - 605px)); }
+.comparison-pane th, .comparison-pane td { padding: 7px 12px; font-size: 14px; }
+.comparison-pane th { z-index: 1; }
+.observed, .action-link.observed { color: #994116; }
+.peaks-pane tr:hover, .peaks-pane .selected:nth-child(n) { background: #e6f5fb; }
+.peaks-pane .selected td:first-child { box-shadow: inset 3px 0 var(--blue); }
+#series td:nth-child(2) { text-align: left; }
+[data-pane="series"] th:nth-child(2) { text-align: left; }
+#series td button, #series small { display: block; font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+#series td button { max-width: 34cqw; white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: 15px; }
+#series small { color: #466071; font-size: 12px; }
+#series td[style] { background: linear-gradient(to right,#72c0ce var(--score),#deedf2 var(--score)) no-repeat center calc(50% + 13px) / calc(100% - 24px) 3px; }
+#noMeasurement { display: grid; place-items: center; gap: 18px; padding: 60px 20px; text-align: center; }
+#more { width: 100%; padding-block: 10px; }
+.warning { color: #8b3916; font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
+#mismatch { margin: 4px 18px 8px; }
+#dataDialog { width: min(580px,94vw); max-height: 92dvh; }
+#dataHelp, .file-row { color: var(--muted); line-height: 1.55; font-size: 14px; }
+.file-row, .data-actions { flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+#fileName, #status { overflow-wrap: anywhere; }
+#dataText { min-height: 134px; font-size: 14px; }
+#dataError:not(:empty) { margin-top: 10px; }
+.data-actions { font-size: 14px; }
+.data-actions .run-button { margin: 0 0 0 auto; width: auto; padding: 8px 20px; font-size: 15px; min-height: 38px; }
+
+@container analysis (max-width: 810px) {
+  .analysis-toolbar { padding-inline: 12px; }
+  #quality { margin-inline: 12px; padding-inline: 10px; }
+  .metrics { gap: 12px; }
+  .metrics b { font-size: 15px; }
+  .tabs button { padding-inline: 8px; }
+  .tabs button svg { display: none; }
+  #importSpectrum { padding-inline: 9px; }
+  #tolerance { width: 75px; }
+  .comparison-pane th, .comparison-pane td { padding: 6px 8px; font-size: 13px; }
+}
+@container analysis (max-width: 680px) {
+  .metrics { flex-basis: 100%; justify-content: space-between; }
+  #toleranceForm { margin-left: auto; }
+  #importSpectrum svg { display: none; }
+  .tabs button, #importSpectrum { font-size: 13px; }
+  #quality, .table-caption { font-size: 12px; }
+  .table-caption { flex-wrap: wrap; }
+}
+@container analysis (max-width: 480px) {
+  .analysis-toolbar { gap: 6px; }
+  .tabs button { padding: 7px 5px; }
+  #importSpectrum { margin-left: auto; }
+  .metrics { display: grid; grid-template-columns: repeat(2,1fr); }
+  .metrics > span { gap: 2px; }
+  .peaks-pane { margin-inline: 9px; }
+  .peaks-pane th, .peaks-pane td { font-size: 13px; padding: 6px; }
+}
+@media (min-width: 851px) and (max-height: 850px) {
+  .conditions { margin-block: 12px; padding-top: 12px; }
+  .inputs { padding-block: 15px; }
+  .inputs .field { margin-top: 9px; }
+  .columns .summary { padding-block: 12px; }
+  .stats { padding-top: 8px; margin-top: 8px; }
+  .analysis-toolbar { padding-block: 8px; }
+  #quality { padding-block: 6px; }
+  .molecule-art,.molecule-card { min-height: 88px; height: 88px; }
+}
+@media (min-width: 851px) and (max-height: 800px) {
+  #chart { min-height: 238px; }
+  .workspace { padding-top: 8px; gap: 9px; }
+  .topbar { padding-block: 5px; min-height: 54px; }
+  .brand-mark { width: 37px; height: 37px; }
+  .inputs .field:has(#name) { display: grid; grid-template-columns: max-content minmax(0,1fr); align-items: center; column-gap: 10px; }
+  .results { gap: 10px; }
+  .inputs { padding-block: 12px; }
+  .inputs .field { gap: 4px; margin-top: 8px; }
+  .inputs .field textarea { height: 54px; min-height: 54px; }
+  .conditions { margin-block: 9px; padding-top: 8px; }
+  .molecule-card { margin-top: 9px; }
+  #resultName { font-size: 26px; }
+  .result-identity { display: flex; gap: 4px 14px; flex-wrap: wrap; align-items: baseline; }
+  .result-label { display: none; }
+  .stats { padding-top: 6px; margin-top: 6px; }
+  .comparison-pane .peaks-pane { max-height: max(210px, calc(100dvh - 482px)); }
+  .inputs .run-button { min-height: 40px; }
+  .batch-action { margin-top: 7px; padding-block: 6px; }
+  #attribution { margin-bottom: 6px; }
+}
+@media (min-width: 851px) and (max-height: 710px) {
+  .columns .summary { padding-block: 8px; }
+  .analysis-toolbar { padding-block: 6px; }
+  .comparison-pane .peaks-pane { max-height: max(190px, calc(100dvh - 475px)); }
+  .stats dd { font-size: 21px; }
+  #chart { min-height: 225px; }
+  .conditions { margin-block: 7px; }
+}
+@media (min-width: 701px) and (max-width: 960px) {
+  .brand-divider, .brand h1 { display: none; }
+  .inputs h2 { font-size: 16px; }
+  .inputs .section-line { gap: 5px; }
+  #molmass { font-size: 12px; }
+  .inputs .select-field select { font-size: 14px; padding-inline: 7px 18px; }
+  #sweep, .conditions label[for=energy] { font-size: 12px; }
+}
+@media (max-width: 600px) {
+  .stats dd { font-size: 17px; }
+  .stats dt, .stats dt span { font-size: 11px; }
+  .stats>div { padding-inline: 4px; }
+  .summary { padding-inline: 10px; }
+  .model-info, .version { display: none; }
+  .topbar { flex-wrap: wrap; }
+  .brand-mark { width: 28px; height: 28px; }
+  .tabs { flex-wrap: wrap; }
+}

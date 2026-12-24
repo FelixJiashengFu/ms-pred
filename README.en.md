@@ -2,7 +2,9 @@
 
 [中文](README.md) · **English**
 
-This Windows workbench predicts a tandem mass spectrum from a molecular structure using the public MassSpecGym checkpoints. Enter a neutral molecule as SMILES, select the ion, instrument and collision energy, then run the prediction on the local CPU. The toolbar lets you switch between English and Chinese and open the offline model guide. [Download for Windows](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.1.0) · [Installation and usage](desktop/README.en.md)
+**Workbench 1.2.0** compares your measured tandem mass spectrum with ICEBERG 2.0 predictions from the public MassSpecGym checkpoints. Run a collision energy sweep or up to 100 local CPU predictions from a CSV. Import an MGF, MSP, MassBank record or peak list, then inspect matched fragments and rank the candidates. [Installation and usage](desktop/README.en.md) · [Candidate CSV](desktop/examples/isomers.csv)
+
+Choose **Examples → Compare isomers** to open three saved predictions for C₈H₁₀N₄O₂. All three match eight of the same fourteen measured peaks at 0.01 Da. Their intensity patterns give different cosine scores, with caffeine at 0.937372, isomer B at 0.868326 and isomer A at 0.159875. This small example illustrates candidate ranking. It cannot establish identification accuracy on new queries.
 
 ## How does a peak arise?
 

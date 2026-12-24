@@ -76,18 +76,29 @@ def read_result(path):
     elapsed = None
     if metadata.is_file():
         record = json.loads(metadata.read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            raise ValueError("Invalid prediction metadata.")
         settings.update(_settings(record))
         elapsed = record.get("elapsed_seconds")
     with (path / "predicted-peaks.csv").open(encoding="utf-8", newline="") as peak_file:
-        peaks = [(float(row["mz"]), float(row["relative_intensity_percent"]))
-                 for row in csv.DictReader(peak_file)]
+        try:
+            peaks = [(float(row["mz"]), float(row["relative_intensity_percent"]))
+                     for row in csv.DictReader(peak_file)]
+        except (TypeError, ValueError, KeyError, csv.Error) as exc:
+            raise ValueError("Invalid prediction peak table.") from exc
+    precursor = float(fields["PEPMASS"])
+    if (not math.isfinite(precursor) or precursor <= 0 or not math.isfinite(settings["energy"])
+            or settings["energy"] <= 0 or any(not math.isfinite(v) or v <= 0 for p in peaks for v in p)):
+        raise ValueError("Invalid mass, intensity or collision energy in prediction.")
+    if elapsed is not None and (not isinstance(elapsed, (int, float)) or not math.isfinite(elapsed) or elapsed < 0):
+        raise ValueError("Invalid elapsed time in prediction.")
     if not peaks:
         raise ValueError("峰表中没有数据。")
     reference = []
     if _matches_reference(settings):
         from predict_iceberg import read_reference
         reference, _ = read_reference(REFERENCE)
-    return dict(**settings, path=path, precursor=float(fields["PEPMASS"]),
+    return dict(**settings, path=path, precursor=precursor,
                 peaks=peaks, reference=reference, elapsed_seconds=elapsed)
 
 
@@ -150,7 +161,19 @@ def _execute(command, env, on_log, cancel_event):
 
 def run_prediction(config, on_log, cancel_event, output_root=None):
     """Run on a worker thread. Publish a result directory after all files validate."""
-    settings = _settings(config)
+    batch = config.get("batch")
+    energies = config.get("energies")
+    if batch is not None and energies is not None:
+        raise ValueError("Choose a CSV batch or an energy sweep.")
+    if batch is not None and (not isinstance(batch, str) or len(batch.encode("utf-8")) > 2**20):
+        raise ValueError("Expected a CSV file up to 1 MiB.")
+    if energies is not None:
+        from predict_iceberg import parse_energies
+        if not isinstance(energies, str) or len(energies) > 2048:
+            raise ValueError("Invalid list of collision energies.")
+        values = parse_energies(energies)
+        config = {**config, "energy": values[0]}
+    settings = None if batch is not None else _settings(config)
     if cancel_event.is_set():
         raise CancelledError("预测已取消。")
     if not PYTHON.is_file():
@@ -163,30 +186,50 @@ def run_prediction(config, on_log, cancel_event, output_root=None):
     started = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix=".iceberg-", dir=root) as staging:
         results = Path(staging) / "result"
-        command = [str(PYTHON), "-u", str(Path(__file__).resolve()),
-                   "--name=" + settings["name"], "--adduct=" + settings["adduct"],
-                   "--instrument=" + settings["instrument"], "--energy", str(settings["energy"]),
-                   "--output-dir", str(results)]
-        if settings["smiles"] != PRESETS["caffeine"]["smiles"]:
-            command.append("--smiles=" + settings["smiles"])
-        on_log(f"正在本地 CPU 上运行 ICEBERG 2.0 · {settings['instrument']} · {settings['energy']:g} eV")
+        command = [str(PYTHON), "-u", str(Path(__file__).resolve()), "--output-dir", str(results)]
+        if batch is not None:
+            source = Path(staging) / "batch.csv"
+            source.write_text(batch, encoding="utf-8", newline="")
+            command.extend(["--batch", str(source)])
+        else:
+            command.extend(["--name=" + settings["name"], "--adduct=" + settings["adduct"],
+                            "--instrument=" + settings["instrument"]])
+            if energies is not None:
+                command.append("--energies=" + energies)
+            else:
+                command.extend(["--energy", str(settings["energy"])])
+            if settings["smiles"] != PRESETS["caffeine"]["smiles"]:
+                command.append("--smiles=" + settings["smiles"])
+            label = energies if energies is not None else format(settings["energy"], "g")
+            on_log(f"正在本地 CPU 上运行 ICEBERG 2.0 · {settings['instrument']} · {label} eV")
 
         def forward_log(line):
             if line != str(results):
                 on_log(line)
 
         _execute(command, env, forward_log, cancel_event)
-        metadata = dict(**settings, elapsed_seconds=round(time.perf_counter() - started, 2))
-        (results / "run.json").write_text(json.dumps(metadata, ensure_ascii=False, indent=2),
-                                          encoding="utf-8")
-        parsed = read_result(results)
-        if not (results / "spectrum.png").is_file():
-            raise RuntimeError("预测进程未生成谱图文件。")
+        if batch is not None or energies is not None:
+            folders = sorted(results.glob("[0-9][0-9][0-9]"))
+            if not folders or not all((results / f).is_file() for f in ("summary.csv", "library.mgf")):
+                raise RuntimeError("Incomplete prediction batch.")
+        else:
+            metadata_file = results / "run.json"
+            metadata = json.loads(metadata_file.read_text(encoding="utf-8")) if metadata_file.exists() else {}
+            metadata.update(settings, elapsed_seconds=round(time.perf_counter() - started, 2))
+            metadata_file.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
+            folders = [results]
+        for folder in folders:
+            if cancel_event.is_set():
+                raise CancelledError("预测已取消。")
+            read_result(folder)
+            if not (folder / "spectrum.png").is_file() or not (folder / "run.json").is_file():
+                raise RuntimeError("预测进程未生成谱图文件。")
         if cancel_event.is_set():
             raise CancelledError("预测已取消。")
         target = root / f"{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex[:10]}"
-        results.rename(target)
-        parsed["path"] = target
+        from predict_iceberg import publish_directory
+        publish_directory(results, target)
+        parsed = read_result(target / folders[0].relative_to(results))
     on_log(f"结果已保存到 {target}")
     return parsed
 

@@ -4,9 +4,9 @@
 
 ## ICEBERG 2.0 Windows 工作台
 
-ICEBERG 工作台在本机 CPU 上从 SMILES 预测串联质谱，提供矢量结构图、峰表、历史记录及 PNG、SVG、CSV、MGF 导出。右上角可以切换中文和 English，旁边的「模型原理」打开带数学公式的离线手册。
+**工作台 1.2.0** 可以把你自己的实测谱与本地 ICEBERG 2.0 预测逐峰对照。导入 MGF、MSP、MassBank 或两列峰表，按 Da 或 ppm 匹配。输入多个碰撞能量，或用一份 CSV 预测最多 100 个条件，按相似度检查候选结构。
 
-[下载 Windows 双语工作台](https://github.com/FelixJiashengFu/ms-pred/releases/tag/workbench-v1.1.0) · [安装与使用说明](desktop/README.md) · [完整模型数学推导](desktop/theory/MODEL.md)
+[安装与使用说明](desktop/README.md) · [同分异构体示例](desktop/examples/isomers.csv) · [完整模型数学推导](desktop/theory/MODEL.md)
 
 ![ICEBERG Workbench showing the caffeine spectrum](desktop/assets/workbench.png)
 
@@ -21,7 +21,7 @@ ICEBERG 工作台在本机 CPU 上从 SMILES 预测串联质谱，提供矢量�
 | 预测基峰究竟由哪些候选碎片贡献？ | [查看一次实际模型运行的中间结果](desktop/theory/TRACE.md) |
 | 怎样自己检验预测与实测有多接近？ | [咖啡因逐峰对照、质量误差、覆盖率、余弦相似度与复算脚本](desktop/theory/CAFFEINE.md) |
 
-论文中的未知物鉴定还需要候选结构集。对每个候选结构预测一张谱，再按与同一张实测谱的相似度排序。桌面工作台提供的是其中的单结构预测步骤。在论文的 NIST’20 质子化分子检索评估中，正确结构排名第一的比例为 40%，进入前十的比例为 92%。这两个比例统计的是许多查询的排名表现。评价咖啡因这一次结果，仍要看它的谱峰证据和备选结构。[原始论文](https://www.nature.com/articles/s41592-026-03376-4) · [咖啡因实测记录](desktop/examples/caffeine/massbank-BML00705.txt)
+选择 **载入示例 → 同分异构体对比**。三个候选的分子式均为 C₈H₁₀N₄O₂，前体质量完全相同，均匹配 8 个实测峰。按线性强度计算的余弦相似度分别为 0.937372（咖啡因）、0.868326（B）和 0.159875（A）。点击名称可核对结构和镜像谱。这是一个限定候选集的教学示例，不能据此推算未知物的鉴定准确率。[原始论文](https://www.nature.com/articles/s41592-026-03376-4) · [咖啡因实测记录](desktop/examples/caffeine/massbank-BML00705.txt)
 
 [![ICEBERG-WebUI](iceberg_teaser.png)](http://iceberg-ms.mit.edu/)
 

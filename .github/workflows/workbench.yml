@@ -1,0 +1,35 @@
+name: Workbench offline checks
+
+on:
+  push:
+    paths: ["desktop/**", ".github/workflows/workbench.yml"]
+  pull_request:
+    paths: ["desktop/**", ".github/workflows/workbench.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m unittest discover -s desktop/tests -v
+      - run: python desktop/compare_spectra.py
+      - run: python desktop/compare_spectra.py desktop/examples/isomers --measured desktop/examples/caffeine/massbank-BML00705.txt --output-dir scores
+      - name: Check JavaScript syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem desktop/glass -Filter *.js | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

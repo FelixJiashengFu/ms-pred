@@ -1,0 +1,4 @@
+name,smiles,adduct,instrument,energy
+Isomer A,CCn1c(=O)c2c(nc[nH]2)n(C)c1=O,[M+H]+,QTOF,20
+Caffeine,Cn1c(=O)c2c(ncn2C)n(C)c1=O,[M+H]+,QTOF,20
+Isomer B,Cn1c(=O)c2c(ncn2CC)[nH]c1=O,[M+H]+,QTOF,20

@@ -12,12 +12,15 @@ import tempfile
 import threading
 
 from iceberg_panel_engine import (
-    CancelledError, PRESETS, read_result, run_prediction, sample_result,
+    CancelledError, PRESETS, run_prediction, sample_result,
 )
-from workbench_paths import DATA, DESKTOP, RUNS, SAMPLE
+from workbench_paths import DATA, DESKTOP, ISOMERS, RUNS, SAMPLE
+from compare_spectra import (SpectrumWorkspace, caffeine_record, load_group, measurement,
+                             write_matches, write_ranking, write_report)
 
 
 EXPORTS = {"png": "spectrum-HD.png", "svg": "spectrum.svg",
+           "matches": "matches.csv", "ranking": "ranking.csv", "report": "report.json", "library": "library.mgf",
            "csv": "predicted-peaks.csv", "mgf": "predicted-spectrum.mgf"}
 WINDOW_TITLES = {"zh": "ICEBERG 2.0  ·  分子质谱工作台",
                  "en": "ICEBERG 2.0  ·  Molecular MS/MS Workbench"}
@@ -37,15 +40,25 @@ def _render_chart(path, result, language):
     from predict_iceberg import plot_spectrum
 
     reference = None
+    label = None
     if result["reference"]:
-        reference = (result["reference"], "MassBank BML00705 · Cuthbertson, Johnson & Lange · CC BY-SA")
-    with matplotlib.rc_context({"font.sans-serif": ["Microsoft YaHei", "DejaVu Sans"]}):
+        record = result["measurement"]
+        reference = (result["reference"], record["label"][:90])
+        if record["source"] != "caffeine":
+            label = "导入实测谱" if language == "zh" else "Imported measurement"
+    with matplotlib.rc_context({"font.sans-serif": ["Microsoft YaHei", "DejaVu Sans"],
+                                "text.parse_math": False}):
         plot_spectrum(path, result["name"], result["adduct"], result["energy"],
-                      result["precursor"], result["peaks"], reference, language=language)
+                      result["precursor"], result["peaks"], reference, language=language,
+                      reference_label=label)
+
+
+def _grouped(directory):
+    return directory.parent.parent == RUNS or directory.parent == ISOMERS
 
 
 def _wire(result):
-    return {**result, "path": str(result["path"])}
+    return {**result, "path": str(result["path"]), "grouped": _grouped(result["path"])}
 
 
 class Bridge:
@@ -56,7 +69,7 @@ class Bridge:
         self._worker = None
         self._cancel = threading.Event()
         self._closing = False
-        self._current = None
+        self._session = SpectrumWorkspace()
         self._logs = []
         self._completed = None
         self._error = None
@@ -65,9 +78,38 @@ class Bridge:
 
     def bootstrap(self):
         with self._lock:
-            if self._current is None:
-                self._current = sample_result()
-            return {"presets": PRESETS, "sample": _wire(self._current), "language": self._language}
+            if self._session.view is None:
+                self._session.load([sample_result()])
+            return {"presets": PRESETS, "sample": _wire(self._session.view), "language": self._language}
+
+    def analyze(self, source, text, name, tolerance, unit):
+        """Only accept text supplied by the user, never an arbitrary local path."""
+        with self._lock:
+            if not self._session.view or self._worker or self._completed:
+                return {"error": "请等待当前预测结束"}
+            try:
+                if source == "import":
+                    record = measurement(text, name)
+                elif source == "default":
+                    record = None
+                elif source == "caffeine":
+                    record = caffeine_record()
+                elif source == "keep":
+                    record = self._session.external
+                else:
+                    raise ValueError("Unknown spectrum source.")
+                return _wire(self._session.configure(record, tolerance, unit))
+            except (ValueError, TypeError) as exc:
+                return {"error": str(exc)}
+
+    def select_candidate(self, index):
+        with self._lock:
+            if self._worker or self._completed:
+                return {"error": "请等待当前预测结束"}
+            try:
+                return _wire(self._session.select(index))
+            except ValueError as exc:
+                return {"error": str(exc)}
 
     def set_language(self, language):
         if language not in ("zh", "en"):
@@ -147,13 +189,18 @@ class Bridge:
         cancelled = False
         try:
             result = run_prediction(config, self._append_log, event)
+            if "energies" in config or "batch" in config:
+                group = load_group(result["path"].parent)
+            else:
+                group = [result]
+            result = self._session.load(group)
         except CancelledError:
             cancelled = True
         except Exception as exc:
+            result = None
             error = str(exc)
         with self._lock:
             if result is not None:
-                self._current = result
                 self._completed = _wire(result)
             self._error = error
             self._cancelled = cancelled
@@ -179,13 +226,18 @@ class Bridge:
 
     def history(self):
         entries = []
-        for metadata in sorted(RUNS.glob("*/run.json"), reverse=True):
+        files = [*RUNS.glob("*/run.json"), *RUNS.glob("*/001/run.json")]
+        for metadata in sorted(files, reverse=True):
             try:
-                if metadata.resolve().parent.parent != RUNS.resolve():
+                folder = metadata.parent
+                grouped = folder.name == "001" and folder.parent.parent == RUNS
+                root = folder.parent if grouped else folder
+                if root.name.startswith(".") or root.resolve().parent != RUNS.resolve() or metadata.resolve() != metadata:
                     continue
                 record = json.loads(metadata.read_text(encoding="utf-8"))
                 stamp = datetime.fromtimestamp(metadata.stat().st_mtime).strftime("%m-%d %H:%M")
-                entries.append({"id": metadata.parent.name, "name": record["name"],
+                count = len(list(root.glob("[0-9][0-9][0-9]/run.json"))) if grouped else 1
+                entries.append({"id": root.name, "name": record["name"], "count": count,
                                 "label": f"{stamp}  ·  {record['adduct']}  ·  {record['energy']:g} eV"})
             except (OSError, ValueError, TypeError, KeyError):
                 continue
@@ -195,6 +247,8 @@ class Bridge:
     def restore(self, id):
         if id == "sample":
             path = SAMPLE
+        elif id == "isomers":
+            path = ISOMERS
         else:
             known = {entry["id"] for entry in self.history()}
             if id not in known:
@@ -203,8 +257,8 @@ class Bridge:
         with self._lock:
             if self._worker or self._completed:
                 raise ValueError("请等待当前预测结束")
-            self._current = read_result(path)
-            return _wire(self._current)
+            group = load_group(path)
+            return _wire(self._session.load(group, active=1 if path == ISOMERS else 0))
 
     def _pick_destination(self, directory, kind):
         import webview
@@ -214,9 +268,10 @@ class Bridge:
 
         def show_dialog():
             nonlocal selected
+            ext = Path(EXPORTS[kind]).suffix[1:]
             selected = self._window.create_file_dialog(
                 webview.FileDialog.SAVE, directory=str(directory), save_filename=EXPORTS[kind],
-                file_types=(f"{kind.upper()} (*.{kind})",),
+                file_types=(f"{ext.upper()} (*.{ext})",),
             )
 
         # The JS bridge executes on a worker. WinForms owns the file picker on its STA thread.
@@ -226,39 +281,49 @@ class Bridge:
             show_dialog()
         return selected
 
-    def export_file(self, kind):
+    def export_file(self, kind, show_reference=True):
 
         with self._lock:
-            if self._current is None:
+            if self._session.view is None:
                 return {"ok": False, "error": "尚无可导出的预测结果"}
-            result = self._current
+            result = self._session.view
             language = self._language
             directory = result["path"]
+            grouped = _grouped(directory)
+            if kind == "library" and not grouped:
+                return {"ok": False, "error": "No batch library."}
         try:
             if kind == "folder":
-                os.startfile(str(directory))
+                os.startfile(str(directory.parent if grouped else directory))
                 return {"ok": True}
             if kind not in EXPORTS:
                 return {"ok": False, "error": "请选择 PNG、SVG、CSV 或 MGF 格式"}
             filename = EXPORTS[kind]
-            initial_directory = DATA if directory == SAMPLE else directory.parent
+            initial_directory = DATA / "exports"
             initial_directory.mkdir(parents=True, exist_ok=True)
             selected = self._pick_destination(initial_directory, kind)
             if not selected:
                 return {"ok": False, "cancelled": True}
             destination = Path(selected if isinstance(selected, str) else selected[0])
-            if kind in ("csv", "mgf") and (directory / filename).resolve() == destination.resolve():
+            source = (directory.parent if kind == "library" else directory) / filename
+            if kind in ("csv", "mgf", "library") and source.resolve() == destination.resolve():
                 return {"ok": True, "path": str(destination)}
-            if kind in ("png", "svg") and destination.resolve() == (directory / "spectrum.png").resolve():
+            if destination.exists() and (destination.resolve().is_relative_to(RUNS)
+                                         or destination.resolve().is_relative_to(SAMPLE.parent)):
                 return {"ok": False, "error": "请为高清导出选择新文件名，以保留原始谱图"}
-            with tempfile.NamedTemporaryFile(dir=destination.parent, suffix="." + kind, delete=False) as tmp:
+            with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=Path(filename).suffix, delete=False) as tmp:
                 staging = Path(tmp.name)
             try:
                 if kind in ("png", "svg"):
                     with self._render_lock:
-                        _render_chart(staging, result, language)
+                        _render_chart(staging, result if show_reference else dict(result, reference=[]), language)
+                elif kind == "report":
+                    write_report(staging, result)
+                elif kind == "matches":
+                    write_matches(staging, result)
+                elif kind == "ranking":
+                    write_ranking(staging, result)
                 else:
-                    source = directory / filename
                     shutil.copyfile(source, staging)
                 staging.replace(destination)
             finally:

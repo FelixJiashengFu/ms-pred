@@ -12,6 +12,9 @@
   const runCaption = get("runCaption");
   let api, presets, current, busy = false, cancelling = false, connecting = false;
   let previewVersion = 0, previewTimer, started = 0;
+  let updating = false, progress = "";
+  const analysis = window.SpectrumAnalysis.setup({analyze, chooseRun, focus: focusPeak, issue,
+    startBatch: batch => startJob({batch}, t("batch"))});
   let formulaMessage, seenHistory = [], statusEntry = {key: "loading"};
   const logEntries = [];
 
@@ -50,8 +53,13 @@
     if (!current) return;
     const show = get("reference").checked && current.reference.length > 0;
     plot.setResult(current, show);
-    get("attribution").textContent = show
-      ? t("reference") + "  ·  MassBank BML00705  ·  Cuthbertson, Johnson & Lange  ·  CC BY-SA" : "";
+    get("attribution").textContent = show ? analysis.referenceInfo() : "";
+  }
+  function focusPeak(mass, sign) {
+    if (sign < 0) get("reference").checked = true;
+    selectTab("spectrum");
+    plot.focusPeak(mass, sign);
+    get("chart").querySelector("svg").focus();
   }
   function resultHeading(result) {
     const name = moleculeName(result.name);
@@ -60,7 +68,7 @@
       name !== result.name && result.name, result.adduct, result.instrument, result.energy + " eV",
     ].filter(Boolean).join("   ·   ");
   }
-  function display(result) {
+  function display(result, target = "spectrum") {
     current = result;
     const ranked = [...result.peaks].sort((a, b) => b[1] - a[1]);
     resultHeading(result);
@@ -70,14 +78,16 @@
     const rows = document.createDocumentFragment();
     ranked.forEach(([mz, intensity], i) => {
       const row = document.createElement("tr");
-      for (const value of [i + 1, mz.toFixed(5), Number(intensity.toPrecision(5))]) {
-        row.insertCell().textContent = value;
-      }
+      row.insertCell().textContent = i + 1;
+      analysis.peakLink(row.insertCell(), mz);
+      row.insertCell().textContent = Number(intensity.toPrecision(5));
       rows.appendChild(row);
     });
     get("peaks").replaceChildren(rows);
     get("referenceLabel").hidden = !result.reference.length;
-    selectTab("spectrum");
+    analysis.render(result, true);
+    selectTab(target);
+    if (result.analysis_error) issue(result.analysis_error);
   }
   function inputs(config) {
     for (const id of editIds.filter(id => id !== "preset")) get(id).value = config[id] ?? "";
@@ -117,18 +127,33 @@
     return p.valid;
   }
   function refreshControls() {
-    for (const id of [...editIds, "history", "export"]) get(id).disabled = busy || !api;
-    run.disabled = !api || cancelling;
+    for (const id of [...editIds, "history", "export", "importSpectrum", "addMeasurement", "batch",
+                      "sweep", "unit", "tolerance", "applyTolerance"]) {
+      get(id).disabled = busy || updating || !api;
+    }
+    for (const button of get("series").querySelectorAll("button")) button.disabled = busy || updating;
+    run.disabled = !api || cancelling || updating;
     run.dataset.running = String(busy);
     runCaption.textContent = t(cancelling ? "cancelling" : busy ? "cancel" : "run");
   }
   async function updateJob() {
     try {
       const state = await api.poll();
-      (state.logs || []).forEach(raw => appendLog({raw}));
+      (state.logs || []).forEach(raw => {
+        progress = /^\[(\d+\/\d+)\]/.exec(raw)?.[1] || progress;
+        appendLog({raw});
+      });
       if (state.result) {
-        display(state.result);
-        status("done", {name: state.result.name});
+        const n = state.result.series.length;
+        if (n > 1) {
+          status("batchDone", {n});
+          display(state.result, "series");
+          await inputs(state.result);
+        } else {
+          status("done", {name: state.result.name});
+          display(state.result);
+          if (state.result.grouped) await inputs(state.result);
+        }
       } else if (state.error) {
         issue(state.error);
         selectTab("log");
@@ -136,7 +161,8 @@
         status("cancelled");
         appendLog({key: "cancelled"});
       } else if (state.running) {
-        status(cancelling ? "cancelling" : "running", {seconds: Math.floor((Date.now() - started) / 1000)});
+        status(cancelling ? "cancelling" : progress ? "batchActive" : "running",
+               {seconds: Math.floor((Date.now() - started) / 1000), n: progress});
       }
       if (state.running) { setTimeout(updateJob, 250); return; }
     } catch (error) { issue(error); }
@@ -152,17 +178,29 @@
       return;
     }
     const config = Object.fromEntries(editIds.filter(id => id !== "preset").map(id => [id, get(id).value.trim()]));
-    config.energy = Number(config.energy);
+    const values = config.energy.split(/[,，]/).map(v => v.trim());
+    const energies = values.map(Number);
     config.name ||= "Molecule";
-    if (!Number.isFinite(config.energy) || config.energy <= 0) {
+    if (values.length > 100 || new Set(energies).size !== values.length ||
+        values.some((v, i) => !/^[+]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v)
+          || !Number.isFinite(energies[i]) || energies[i] <= 0)) {
       get("energy").setAttribute("aria-invalid", "true");
       get("energy").focus();
       status("invalidEnergy");
       return;
     }
-    run.disabled = true;
+    config.energy = energies[0];
+    if (energies.length > 1) config.energies = energies.join(",");
+    await startJob(config, config.name + "  ·  " + energies.join(", ") + " eV");
+  }
+  async function startJob(config, label) {
+    if (busy || updating) return;
+    updating = true;
+    refreshControls();
     try {
-      if (!await preview()) {
+      if (!config.batch && !await preview()) {
+        updating = false;
+        refreshControls();
         get("smiles").focus();
         status("invalidSmiles");
         return;
@@ -171,11 +209,41 @@
       if (!response.ok) throw Error(response.error || t("startFailed"));
       started = Date.now();
       busy = true;
-      appendLog({raw: new Date().toLocaleTimeString() + "   " + config.name + "  ·  " + config.energy + " eV"});
+      progress = "";
+      appendLog({raw: new Date().toLocaleTimeString() + "   " + label});
       selectTab("log");
       status("starting");
       setTimeout(updateJob, 50);
-    } finally { refreshControls(); }
+    } finally { updating = false; refreshControls(); }
+  }
+  async function analyze(source, text, name, tolerance, unit) {
+    if (updating || busy) return;
+    updating = true;
+    refreshControls();
+    const tab = document.querySelector('[data-tab][aria-selected=true]').dataset.tab;
+    status("analyzing");
+    try {
+      const result = await api.analyze(source, text, name, tolerance, unit);
+      if (result.error) throw Error(result.error);
+      if (source !== "keep") get("reference").checked = true;
+      display(result, source === "keep" || ["series", "matches"].includes(tab) ? tab : "spectrum");
+      status(source === "keep" ? "analysisDone" : "measuredLoaded", {value: tolerance, unit});
+    } catch (error) {
+      if (get("dataDialog").open) issue(error);
+      throw error;
+    } finally { updating = false; refreshControls(); }
+  }
+  async function chooseRun(index) {
+    if (updating || busy) return;
+    updating = true;
+    refreshControls();
+    try {
+      const result = await api.select_candidate(index);
+      if (result.error) throw Error(result.error);
+      display(result);
+      await inputs(result);
+      status("restored", {name: result.name});
+    } finally { updating = false; refreshControls(); }
   }
   function renderHistory() {
     const list = get("historyList");
@@ -186,6 +254,7 @@
       option.textContent = choice.id === "sample"
         ? [t("caffeine"), t("sample"), presets.caffeine.adduct, presets.caffeine.energy + " eV"].join("   ·   ")
         : moleculeName(choice.name) + "   ·   " + choice.label;
+      if (choice.count > 1) option.textContent += "   ·   " + t("batchHistory", {n: choice.count});
       option.onclick = () => restore(choice.id).catch(issue);
       list.appendChild(option);
     }
@@ -198,7 +267,7 @@
   async function restore(id) {
     const result = await api.restore(id);
     if (result.error) throw Error(result.error);
-    display(result);
+    display(result, result.series.length > 1 ? "series" : "spectrum");
     if (result.smiles) await inputs(result);
     get("historyDialog").close();
     status("restored", {name: result.name});
@@ -207,22 +276,28 @@
     const select = get("export");
     const format = select.value;
     select.value = "";
-    if (!format) return;
-    select.disabled = true;
+    if (!format || updating || busy) return;
+    updating = true;
+    refreshControls();
     try {
-      const response = await api.export_file(format);
+      const response = await api.export_file(format, get("reference").checked);
       if (response.error) throw Error(response.error);
       if (response.ok && !response.cancelled) {
-        status(format === "folder" ? "folderOpened" : "exported", {format: format.toUpperCase()});
+        const ext = {report: "JSON", library: "MGF", matches: "CSV", ranking: "CSV"}[format] || format.toUpperCase();
+        status(format === "folder" ? "folderOpened" : "exported", {format: ext});
       }
-    } finally { select.disabled = busy; }
+    } finally { updating = false; refreshControls(); }
   }
   function applyLanguage(language) {
     get("language").value = i18n.apply(language);
     get("status").textContent = message(statusEntry);
     get("log").textContent = logEntries.map(message).join("\n");
     if (formulaMessage) get("formula").textContent = t(formulaMessage);
-    if (current) resultHeading(current);
+    if (current) {
+      resultHeading(current);
+      analysis.render(current);
+      refreshControls();
+    }
     if (get("historyDialog").open) renderHistory();
     runCaption.textContent = t(cancelling ? "cancelling" : busy ? "cancel" : "run");
     draw();
@@ -267,6 +342,11 @@
   get("preset").onchange = (event) => {
     const id = event.target.value;
     event.target.value = "";
+    if (id === "isomers") {
+      updating = true;
+      refreshControls();
+      return restore(id).catch(issue).finally(() => { updating = false; refreshControls(); });
+    }
     if (presets?.[id]) {
       inputs(presets[id]).catch(issue);
       status("presetLoaded", {name: presets[id].name});
@@ -277,9 +357,15 @@
     previewTimer = setTimeout(() => preview().catch(issue), 160);
   };
   get("energy").oninput = () => get("energy").removeAttribute("aria-invalid");
+  get("sweep").onclick = () => {
+    get("energy").value = "10, 20, 40";
+    get("energy").oninput();
+    get("energy").focus();
+    status("sweepTip");
+  };
   run.onclick = () => predict().catch(issue);
   document.addEventListener("keydown", e => {
-    if (e.ctrlKey && e.key === "Enter" && !busy && !get("historyDialog").open) {
+    if (e.ctrlKey && e.key === "Enter" && !busy && !document.querySelector("dialog[open]")) {
       e.preventDefault();
       predict().catch(issue);
     }
